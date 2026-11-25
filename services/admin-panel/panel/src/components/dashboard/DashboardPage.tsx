@@ -5,6 +5,7 @@ import type * as t from '@/types';
 import { useCapabilities, useLocalize } from '@/hooks';
 import { SystemCapabilities } from '@/constants';
 import { ProblemsPanel } from '@/components/users/ProblemsPanel';
+import { FindingsLine } from '@/components/metadata/FindingsLine';
 import { UsagePanel } from '@/components/users/UsagePanel';
 
 const QUICK_LINKS: (t.NavItem & { descKey: string })[] = [
@@ -60,6 +61,7 @@ export function DashboardPage() {
       className="flex flex-1 flex-col gap-6 overflow-auto p-4 md:gap-8 md:p-6"
     >
       {hasCapability(SystemCapabilities.READ_USERS) && <ProblemsPanel />}
+      {hasCapability(SystemCapabilities.READ_CONFIGS) && <FindingsLine />}
       {hasCapability(SystemCapabilities.READ_USERS) && <UsagePanel />}
       <section aria-label={localize('com_dash_quick_links')}>
         <h3 className="mb-3 text-sm font-medium text-(--cui-color-text-muted)">

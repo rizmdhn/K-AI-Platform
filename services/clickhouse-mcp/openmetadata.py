@@ -20,7 +20,7 @@ import urllib.request
 TIMEOUT = 15
 PAGE = 100
 MAX_TABLES = 5000  # ponytail: one service listing per refresh; page by schema if a catalog outgrows this
-CACHE_SECONDS = 600
+SYNC_HOURS = 24  # default; Admin Panel → Integrasi (KAI_CATALOG_SYNC_HOURS), plus "Sinkron sekarang"
 SUGGESTIONS_SINCE = (1, 3)  # the suggestions API appeared in OpenMetadata 1.3
 
 
@@ -120,48 +120,86 @@ def supports_suggestions(version):
         return False
 
 
+def _tags(item):
+    return sorted({t["tagFQN"] for t in item.get("tags") or [] if isinstance(t.get("tagFQN"), str)})
+
+
 def view(table):
-    """What search may show: curated description, column descriptions and tag/glossary names."""
-    columns = {c["name"]: c["description"].strip() for c in table.get("columns") or []
-               if isinstance(c.get("name"), str) and isinstance(c.get("description"), str) and c["description"].strip()}
-    tags = sorted({t["tagFQN"] for t in table.get("tags") or [] if isinstance(t.get("tagFQN"), str)})
+    """Catalog snapshot of one table: description, column descriptions, tag/glossary names, and (for findings
+    only, never shown to the agent) every column name and per-column tags."""
+    named = [c for c in table.get("columns") or [] if isinstance(c.get("name"), str)]
+    columns = {c["name"]: c["description"].strip() for c in named
+               if isinstance(c.get("description"), str) and c["description"].strip()}
     description = table.get("description") if isinstance(table.get("description"), str) else ""
-    result = {k: v for k, v in (("description", description.strip()), ("columns", columns), ("tags", tags)) if v}
-    return result or None
+    result = {k: v for k, v in (("description", description.strip()), ("columns", columns), ("tags", _tags(table))) if v}
+    result["column_names"] = [c["name"] for c in named]
+    result["column_tags"] = {c["name"]: tags for c in named if (tags := _tags(c))}
+    return result
 
 
-_cache = {"at": -CACHE_SECONDS, "data": {}}
+# The catalog is read in one pass and kept in memory: searches never call the catalog. Refreshed every
+# KAI_CATALOG_SYNC_HOURS (default daily) on first use after that, or at once with "Sinkron sekarang".
+# ponytail: memory only, so a restart re-reads the catalog on first use; persist the snapshot if that is too slow.
+_cache = {"at": None, "data": {}, "synced_at": None, "ok": None, "tables": 0, "error": None}
+_lock = asyncio.Lock()
 
 
 def reset_cache():
-    """Called after the Admin Panel saves new settings, so search uses them right away."""
-    _cache.update(at=-CACHE_SECONDS, data={})
+    """Called after the Admin Panel saves new settings, so the next search re-reads the catalog."""
+    _cache.update(at=None, data={}, synced_at=None, ok=None, tables=0, error=None)
+
+
+def _hours():
+    import integration_settings  # lazy: it imports this module
+
+    try:
+        return max(1, min(168, int(integration_settings.current().get("KAI_CATALOG_SYNC_HOURS") or SYNC_HOURS)))
+    except ValueError:
+        return SYNC_HOURS
+
+
+async def sync_now():
+    """Read the whole catalog now; on failure the last good copy is kept. Returns status()."""
+    async with _lock:
+        try:
+            import integration_settings
+
+            configured = from_env(await asyncio.to_thread(integration_settings.effective))
+        except Exception:
+            configured = None
+        if not configured:
+            _cache.update(at=time.monotonic(), data={}, ok=None, tables=0, error=None)
+            return status()
+        client, service = configured
+        try:
+            data = await asyncio.to_thread(lambda: {key(t): view(t) for t in client.tables(service)})
+            _cache.update(data=data, ok=True, tables=len(data), error=None,
+                          synced_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        except Exception as error:
+            _cache.update(ok=False, error=str(error) if isinstance(error, OpenMetadataError) else type(error).__name__)
+        _cache["at"] = time.monotonic()
+        return status()
+
+
+def status():
+    """Catalog sync state for the panel (no metadata values)."""
+    return {"configured": _cache["ok"] is not None, "ok": _cache["ok"], "synced_at": _cache["synced_at"],
+            "tables": _cache["tables"], "error": _cache["error"], "every_hours": _hours()}
+
+
+async def snapshot():
+    """{(database, table): view} from the catalog, refreshed when older than the sync interval; {} when not configured."""
+    if _cache["at"] is None or time.monotonic() - _cache["at"] >= _hours() * 3600:
+        await sync_now()
+    return _cache["data"]
 
 
 async def approved_metadata():
-    """{(database, table): metadata} from OpenMetadata, cached 10 minutes; {} when not configured.
-
-    Settings come from the Admin Panel when saved there, otherwise .env. On an outage the last good copy is
-    kept, so search degrades to ClickHouse comments only, never fails.
-    """
-    if time.monotonic() - _cache["at"] < CACHE_SECONDS:
-        return _cache["data"]
-    try:
-        import integration_settings  # lazy: it imports this module
-
-        configured = from_env(await asyncio.to_thread(integration_settings.effective))
-    except Exception:
-        configured = None
-    if not configured:
-        _cache.update(at=time.monotonic(), data={})
-        return {}
-    client, service = configured
-    try:
-        data = await asyncio.to_thread(lambda: {key(t): v for t in client.tables(service) if (v := view(t))})
-    except Exception:
-        data = _cache["data"]
-    _cache.update(at=time.monotonic(), data=data)
-    return data
+    """What the agent's table search may show from the catalog (the source of truth): description, column
+    descriptions, tags. Settings come from the Admin Panel when saved there, otherwise .env. On an outage the
+    last good copy is kept, so search degrades to ClickHouse comments only, never fails."""
+    return {k: shown for k, v in (await snapshot()).items()
+            if (shown := {f: v[f] for f in ("description", "columns", "tags") if v.get(f)})}
 
 
 def database_summary(tables):

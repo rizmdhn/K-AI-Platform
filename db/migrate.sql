@@ -94,4 +94,12 @@ SELECT NOT EXISTS (
     \ir migrations/013_audit_events.sql
     INSERT INTO kai.schema_migrations (version) VALUES ('013_audit_events');
 \endif
+
+SELECT NOT EXISTS (
+    SELECT 1 FROM kai.schema_migrations WHERE version = '014_metadata_fields'
+) AS apply_metadata_fields \gset
+\if :apply_metadata_fields
+    \ir migrations/014_metadata_fields.sql
+    INSERT INTO kai.schema_migrations (version) VALUES ('014_metadata_fields');
+\endif
 COMMIT;

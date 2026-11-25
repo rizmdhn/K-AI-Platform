@@ -177,7 +177,7 @@ def _approved_fields(approved):
     if approved.get("columns"):
         fields["column_meanings"] = dict(list(approved["columns"].items())[:MAX_COLUMNS_SHOWN])
     if fields:
-        fields["description_source"] = "OpenMetadata, curated by the data team"
+        fields["description_source"] = "curated by the data team"
     return fields
 
 
@@ -193,7 +193,8 @@ async def search_database_metadata(query: str, limit: int = 5) -> str:
     if not isinstance(limit, int) or not 1 <= limit <= 20:
         raise GatewayError("INVALID_ARGUMENT", "limit must be between 1 and 20.")
     tables = await _visible_tables()
-    # Curated OpenMetadata metadata (FR-11), only for tables and columns this caller's grants already return.
+    # Curated metadata from the client's catalog (the source of truth; K-AI recommendations are not used until the
+    # catalog accepts them), only for tables and columns this caller's grants already return.
     catalog = await approved_metadata()
     views = [_visible_view(t, catalog.get((t["database"], t["name"]))) for t in tables]
     docs = [_describe(t, v) for t, v in zip(tables, views)]

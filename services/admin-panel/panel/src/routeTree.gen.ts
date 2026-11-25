@@ -14,6 +14,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppUsersRouteImport } from './routes/_app/users'
 import { Route as AppSemanticRouteImport } from './routes/_app/semantic'
+import { Route as AppMetadataRouteImport } from './routes/_app/metadata'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppIntegrationsRouteImport } from './routes/_app/integrations'
 import { Route as AppHelpRouteImport } from './routes/_app/help'
@@ -44,6 +45,11 @@ const AppUsersRoute = AppUsersRouteImport.update({
 const AppSemanticRoute = AppSemanticRouteImport.update({
   id: '/semantic',
   path: '/semantic',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppMetadataRoute = AppMetadataRouteImport.update({
+  id: '/metadata',
+  path: '/metadata',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAuditRoute = AppAuditRouteImport.update({
@@ -91,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof AppUsersRoute
   '/integrations': typeof AppIntegrationsRoute
   '/semantic': typeof AppSemanticRoute
+  '/metadata': typeof AppMetadataRoute
   '/audit': typeof AppAuditRoute
   '/auth/openid/callback': typeof AuthOpenidCallbackRoute
   '/configuration/': typeof AppConfigurationIndexRoute
@@ -103,6 +110,7 @@ export interface FileRoutesByTo {
   '/users': typeof AppUsersRoute
   '/integrations': typeof AppIntegrationsRoute
   '/semantic': typeof AppSemanticRoute
+  '/metadata': typeof AppMetadataRoute
   '/audit': typeof AppAuditRoute
   '/': typeof AppIndexRoute
   '/auth/openid/callback': typeof AuthOpenidCallbackRoute
@@ -118,6 +126,7 @@ export interface FileRoutesById {
   '/_app/users': typeof AppUsersRoute
   '/_app/integrations': typeof AppIntegrationsRoute
   '/_app/semantic': typeof AppSemanticRoute
+  '/_app/metadata': typeof AppMetadataRoute
   '/_app/audit': typeof AppAuditRoute
   '/_app/': typeof AppIndexRoute
   '/auth/openid/callback': typeof AuthOpenidCallbackRoute
@@ -134,6 +143,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/integrations'
     | '/semantic'
+    | '/metadata'
     | '/audit'
     | '/auth/openid/callback'
     | '/configuration/'
@@ -146,6 +156,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/integrations'
     | '/semantic'
+    | '/metadata'
     | '/audit'
     | '/'
     | '/auth/openid/callback'
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | '/_app/users'
     | '/_app/integrations'
     | '/_app/semantic'
+    | '/_app/metadata'
     | '/_app/audit'
     | '/_app/'
     | '/auth/openid/callback'
@@ -216,6 +228,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSemanticRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/metadata': {
+      id: '/_app/metadata'
+      path: '/metadata'
+      fullPath: '/metadata'
+      preLoaderRoute: typeof AppMetadataRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/audit': {
       id: '/_app/audit'
       path: '/audit'
@@ -268,6 +287,7 @@ interface AppRouteChildren {
   AppUsersRoute: typeof AppUsersRoute
   AppIntegrationsRoute: typeof AppIntegrationsRoute
   AppSemanticRoute: typeof AppSemanticRoute
+  AppMetadataRoute: typeof AppMetadataRoute
   AppAuditRoute: typeof AppAuditRoute
   AppIndexRoute: typeof AppIndexRoute
   AppConfigurationIndexRoute: typeof AppConfigurationIndexRoute
@@ -280,6 +300,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppUsersRoute: AppUsersRoute,
   AppIntegrationsRoute: AppIntegrationsRoute,
   AppSemanticRoute: AppSemanticRoute,
+  AppMetadataRoute: AppMetadataRoute,
   AppAuditRoute: AppAuditRoute,
   AppIndexRoute: AppIndexRoute,
   AppConfigurationIndexRoute: AppConfigurationIndexRoute,

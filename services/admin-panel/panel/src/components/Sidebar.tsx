@@ -9,38 +9,13 @@ import { SystemCapabilities } from '@/constants';
 import { getInitials, cn } from '@/utils';
 import { adminLogoutFn } from '@/server';
 
+/** Daily work first (people, data definitions, logs); access and system settings at the bottom; help last. */
 const navItems: t.NavItem[] = [
   { labelKey: 'com_nav_dashboard', path: '/', icon: 'home' },
-  {
-    labelKey: 'com_nav_configuration',
-    path: '/configuration',
-    icon: 'settings',
-    capability: SystemCapabilities.READ_CONFIGS,
-  },
-  {
-    labelKey: 'com_nav_semantic',
-    path: '/semantic',
-    icon: 'database',
-    capability: SystemCapabilities.READ_CONFIGS,
-  },
-  {
-    labelKey: 'com_nav_integrations',
-    path: '/integrations',
-    icon: 'plug',
-    capability: SystemCapabilities.READ_CONFIGS,
-  },
-  {
-    labelKey: 'com_nav_users',
-    path: '/users',
-    icon: 'users',
-    capability: SystemCapabilities.READ_USERS,
-  },
-  {
-    labelKey: 'com_nav_audit',
-    path: '/audit',
-    icon: 'history',
-    capability: SystemCapabilities.READ_USERS,
-  },
+  { labelKey: 'com_nav_users', path: '/users', icon: 'users', capability: SystemCapabilities.READ_USERS },
+  { labelKey: 'com_nav_semantic', path: '/semantic', icon: 'database', capability: SystemCapabilities.READ_CONFIGS },
+  { labelKey: 'com_nav_metadata', path: '/metadata', icon: 'table', capability: SystemCapabilities.READ_CONFIGS },
+  { labelKey: 'com_nav_audit', path: '/audit', icon: 'history', capability: SystemCapabilities.READ_USERS },
   {
     labelKey: 'com_nav_access',
     path: '/access',
@@ -48,6 +23,8 @@ const navItems: t.NavItem[] = [
     capability: [SystemCapabilities.READ_ROLES, SystemCapabilities.READ_GROUPS],
   },
   { labelKey: 'com_nav_grants', path: '/grants', icon: 'lock' },
+  { labelKey: 'com_nav_integrations', path: '/integrations', icon: 'plug', capability: SystemCapabilities.READ_CONFIGS },
+  { labelKey: 'com_nav_configuration', path: '/configuration', icon: 'settings', capability: SystemCapabilities.READ_CONFIGS },
   { labelKey: 'com_nav_help', path: '/help', icon: 'question' },
 ];
 

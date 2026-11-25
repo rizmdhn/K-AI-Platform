@@ -89,7 +89,7 @@ SYSTEM = (
     "Tulis description, question dan synonyms dalam bahasa Indonesia."
 )
 MODEL_MESSAGES = {
-    "no_model": "Belum ada model lokal yang aktif. Unduh dan aktifkan model di bagian Model AI lokal.",
+    "no_model": "Belum ada model lokal yang aktif. Unduh dan aktifkan model di Integrasi → Model AI lokal.",
     "loading": "Server model sedang memperbarui daftar modelnya. Coba lagi beberapa detik lagi.",
     "failed": "Model aktif gagal dimuat server model. Pilih model lain atau periksa RAM server.",
     "unavailable": "Server model lokal tidak berjalan. Jalankan make llm-up di server.",
@@ -205,7 +205,9 @@ async def _run_database(job, entry, overrides, admin):
     database = entry["database"]
     entry["status"] = "running"
     job.update(current_database=database, phase="Membaca skema", current=[])
-    tables = await asyncio.to_thread(_catalog, overrides, database)
+    import metadata_catalog  # lazy: it imports this module
+
+    tables = await metadata_catalog.enrich(database, await asyncio.to_thread(_catalog, overrides, database))
     covered = await asyncio.to_thread(semantic.covered_tables, os.environ, database)
     todo = [t for t in tables if t["ref"] not in covered]
     by_ref = {t["ref"]: t for t in tables}
@@ -286,12 +288,13 @@ async def _run(job, admin):
                                "duration_ms": round((time.monotonic() - started) * 1000)}, separators=(",", ":")))
 
 
-def _public():
+def _public(source=None):
     """Job state for the panel; eta_seconds = remaining tables x measured seconds per table, minus the running group."""
-    if not _job:
+    source = _job if source is None else source
+    if not source:
         return None
-    job = {k: v for k, v in _job.items() if k != "model_seconds"}
-    job["queue"] = [dict(e) for e in _job["queue"]]
+    job = {k: v for k, v in source.items() if k != "model_seconds"}
+    job["queue"] = [dict(e) for e in source["queue"]]
     job["eta_seconds"] = None
     if job["status"] == "running" and job["seconds_per_table"]:
         elapsed = 0
@@ -302,13 +305,22 @@ def _public():
     return job
 
 
-def start(databases, admin):
+def starter(body):
+    """Display name of the admin who started a job (from the platform session), shown to every admin."""
+    name = body.get("started_by_name") if isinstance(body, dict) else None
+    return name.strip()[:200] if isinstance(name, str) and name.strip() else None
+
+
+def start(databases, admin, name=None):
     global _task
-    if _job.get("status") == "running":
-        raise SettingsError("Job lain sedang berjalan. Tunggu sampai selesai atau hentikan dulu.")
+    import metadata_catalog  # lazy: it imports this module
+
+    if _job.get("status") == "running" or metadata_catalog.running():
+        raise SettingsError("Job draf lain (semantic atau metadata) sedang memakai model lokal. Tunggu sampai selesai "
+                            "atau hentikan dulu.")
     _cancel.clear()
     _job.clear()
-    _job.update(id=uuid.uuid4().hex, status="running", started_by=admin, started_at=_now(), finished_at=None,
+    _job.update(id=uuid.uuid4().hex, status="running", started_by=admin, started_by_name=name, started_at=_now(), finished_at=None,
                 phase="Menyiapkan", current=[], current_database=None, group_started_at=None,
                 queue=[{"database": d, "status": "waiting", "tables_total": None, "tables_existing": None, "tables_todo": 0,
                         "tables_wide": 0, "tables_done": 0, "drafts_saved": 0, "drafts_skipped": 0, "message": None}
@@ -344,7 +356,7 @@ async def drafts_request(request):
             status = await model_status()
             if status != "ready":
                 return JSONResponse({"message": MODEL_MESSAGES[status]}, status_code=409)
-            start(databases, admin)
+            start(databases, admin, starter(body))
         elif request.method == "DELETE" and _job.get("status") == "running":
             _cancel.set()
             _job["phase"] = "Menghentikan setelah kelompok tabel ini"
@@ -466,11 +478,15 @@ async def models_request(request):
             elif action == "download":
                 local_models.start_download(model)
             elif action == "activate":
-                if _job.get("status") == "running":
+                import metadata_catalog
+
+                if _job.get("status") == "running" or metadata_catalog.running():
                     raise local_models.ModelError("Job draf sedang berjalan. Hentikan dulu sebelum mengganti model.")
                 message = await local_models.activate(model)
             elif action == "delete":
-                message = await local_models.delete(model, _job.get("status") == "running")
+                import metadata_catalog
+
+                message = await local_models.delete(model, _job.get("status") == "running" or metadata_catalog.running())
         return JSONResponse({**await local_models.state(), "message": message}, headers={"Cache-Control": "no-store"})
     except local_models.ModelError as error:
         return JSONResponse({"message": str(error)}, status_code=409)

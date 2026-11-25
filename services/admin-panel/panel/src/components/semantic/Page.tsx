@@ -5,7 +5,6 @@ import { semanticDatabasesFn, semanticListFn } from '@/server/kaiAccounts';
 import { Notice } from '../users/AccountFields';
 import { Browser } from './Browser';
 import { DraftJob } from './DraftJob';
-import { LocalModels } from './LocalModels';
 import { Overview } from './Overview';
 export type SemanticTab = 'overview' | 'review' | 'all' | 'ai';
 export const SEMANTIC_TABS: SemanticTab[] = ['overview', 'review', 'all', 'ai'];
@@ -34,7 +33,7 @@ export function SemanticPage({ tab, onTab }: { tab: SemanticTab; onTab: (tab: Se
       {tab === 'overview' && <Overview databases={databases.data?.databases ?? null} canManage={canManage} />}
       {tab === 'review' && <Browser key="review" mode="review" canManage={canManage} databases={names} />}
       {tab === 'all' && <Browser key="all" mode="all" canManage={canManage} databases={names} />}
-      {tab === 'ai' && <div className="grid gap-4 xl:grid-cols-2"><LocalModels canManage={canManage} /><DraftJob canManage={canManage} onReview={() => onTab('review')} /></div>}
+      {tab === 'ai' && <DraftJob canManage={canManage} onReview={() => onTab('review')} />}
     </div>}
   </div>;
 }

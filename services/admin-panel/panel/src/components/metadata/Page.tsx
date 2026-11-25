@@ -1,0 +1,80 @@
+import { useState } from 'react';
+import { Button } from '@clickhouse/click-ui';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { DraftApi } from '@/server/kaiAccounts';
+import { catalogStatusFn, metadataDatabasesFn, metadataDraftsFn, startMetadataDraftsFn, stopMetadataDraftsFn, syncCatalogFn } from '@/server/kaiAccounts';
+import { SystemCapabilities } from '@/constants';
+import { useCapabilities } from '@/hooks';
+import { Notice, errorText } from '../users/AccountFields';
+import { DraftJob } from '../semantic/DraftJob';
+import { Overview } from './Overview';
+import { Fields } from './Fields';
+import { Export } from './Export';
+import { Findings } from './Findings';
+export type MetadataTab = 'overview' | 'review' | 'findings' | 'ai' | 'fields' | 'export';
+export const METADATA_TABS: MetadataTab[] = ['overview', 'review', 'findings', 'ai', 'fields', 'export'];
+const DRAFTS: DraftApi = {
+  key: 'kaiMetadataDrafts', databasesKey: 'kaiMetadataDatabases', invalidate: 'kaiMetadata', covered: 'Menunggu tinjauan', reviewLabel: 'tabel',
+  intro: 'Model AI lokal di server mengisi field bertanda "AI lalu ditinjau" dari nama, tipe, dan komentar kolom, memakai akses ClickHouse akun Anda. Isi data tidak dibaca dan tidak ada yang dikirim ke luar server. Hanya field yang masih kosong yang diisi; nilai yang sudah disetujui tidak ditimpa. Tabel yang draf-nya belum ditinjau dilewati, jadi job boleh dihentikan dan dilanjutkan. Halaman ini boleh ditutup.',
+  skipNote: 'tabel yang lengkap atau masih menunggu tinjauan dilewati.',
+  state: () => metadataDraftsFn(), start: databases => startMetadataDraftsFn({ data: { databases } }), stop: () => stopMetadataDraftsFn(),
+  databases: () => metadataDatabasesFn(),
+};
+const LABELS: Record<MetadataTab, string> = { overview: 'Ringkasan', review: 'Tinjau draf', findings: 'Temuan', ai: 'Buat draf AI', fields: 'Field', export: 'Ekspor' };
+const when = (iso: string) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+/** The catalog (source of truth) is read on a schedule, never per search; admins can sync it now. */
+function CatalogSync({ canManage }: { canManage: boolean }) {
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ['kaiCatalogStatus'], queryFn: () => catalogStatusFn(), retry: false });
+  const [busy, setBusy] = useState(false), [error, setError] = useState('');
+  async function sync() {
+    setBusy(true); setError('');
+    try {
+      client.setQueryData(['kaiCatalogStatus'], await syncCatalogFn());
+      void client.invalidateQueries({ queryKey: ['kaiMetadata'] });
+      void client.invalidateQueries({ queryKey: ['kaiMetadataDatabases'] });
+    } catch (cause) {
+      setError(errorText(cause, 'Sinkron gagal. Coba lagi.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const s = query.data;
+  const text = !s ? 'Memuat status katalog…' : !s.configured ? 'Belum ada katalog yang tersambung (atur di Integrasi). Deskripsi yang ada hanya dari komentar ClickHouse.'
+    : `Katalog: ${s.ok ? 'sinkron' : 'sinkron terakhir gagal'}${s.synced_at ? ` ${when(s.synced_at)}` : ''}, ${s.tables.toLocaleString('id-ID')} tabel. Otomatis setiap ${s.every_hours} jam.`;
+  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-(--cui-color-stroke-default) px-3 py-2 text-sm">
+    <span className={s?.ok === false ? 'text-(--cui-color-feedback-warning-fg)' : 'text-(--cui-color-text-muted)'}>{text}</span>
+    {canManage && s?.configured && <Button type="secondary" label={busy ? 'Menyinkronkan…' : 'Sinkron sekarang'} disabled={busy} onClick={() => void sync()} />}
+    {error && <div className="w-full"><Notice tone="error">{error}</Notice></div>}
+  </div>;
+}
+/** Metadata as its own feature beside the semantic layer: coverage, review, AI drafts, field template, export. */
+export function MetadataPage({ tab, onTab }: { tab: MetadataTab; onTab: (tab: MetadataTab) => void }) {
+  const { hasCapability } = useCapabilities();
+  const canManage = hasCapability(SystemCapabilities.MANAGE_CONFIGS);
+  const databases = useQuery({ queryKey: ['kaiMetadataDatabases'], queryFn: () => metadataDatabasesFn(), retry: false });
+  const rows = databases.data?.databases ?? [];
+  const drafts = rows.reduce((n, d) => n + d.covered, 0);
+  const label = (t: MetadataTab) => (t === 'review' && drafts ? `${LABELS[t]} (${drafts.toLocaleString('id-ID')})` : LABELS[t]);
+  return <div className="flex flex-col gap-4 p-4 md:p-6">
+    <header className="flex flex-col gap-1">
+      <h1 className="text-xl font-medium">Metadata</h1>
+      <p className="max-w-3xl text-sm text-(--cui-color-text-muted)">Katalog data perusahaan adalah sumber kebenaran metadata. K-AI membantu dari sini: AI menyusun rekomendasi deskripsi dan atribut (mis. PII, business glossary) untuk ditinjau admin lalu dikirim ke katalog, dan melaporkan temuan seperti kolom yang belum tercatat. Agent hanya memakai metadata yang sudah ada di katalog.</p>
+    </header>
+    <CatalogSync canManage={canManage} />
+    <div role="tablist" aria-label="Bagian metadata" className="flex flex-wrap gap-1 border-b border-(--cui-color-stroke-default)">
+      {METADATA_TABS.map(t => <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTab(t)}
+        className={`-mb-px border-b-2 px-3 py-2 text-sm ${tab === t ? 'border-(--cui-color-accent-default) font-medium' : 'border-transparent text-(--cui-color-text-muted) hover:text-(--cui-color-text-default)'}`}>{label(t)}</button>)}
+    </div>
+    {databases.isError && <Notice tone="warning">{errorText(databases.error, 'Daftar database tidak bisa dibaca.')}</Notice>}
+    {databases.isPending && tab !== 'fields' && <p role="status" className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
+    <div role="tabpanel" aria-label={LABELS[tab]}>
+      {tab === 'overview' && databases.data && <Overview databases={rows} canManage={canManage} />}
+      {tab === 'review' && databases.data && <Overview databases={rows} canManage={canManage} initialStatus="draft" />}
+      {tab === 'findings' && databases.data && <Findings databases={rows} />}
+      {tab === 'ai' && <DraftJob canManage={canManage} onReview={() => onTab('review')} api={DRAFTS} />}
+      {tab === 'fields' && <Fields canManage={canManage} />}
+      {tab === 'export' && databases.data && <Export databases={rows} />}
+    </div>
+  </div>;
+}

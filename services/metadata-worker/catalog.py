@@ -1,7 +1,7 @@
 """FR-08 metadata drafts into OpenMetadata, for the client's DBA to accept or reject there (FR-11).
 
 OpenMetadata already ingests the ClickHouse schema; this worker only fills gaps. For tables or columns without
-a description it asks the agents' model for a draft and sends each one as an OpenMetadata suggestion. It never
+a description it asks the local model (local-llm, active in Admin Panel → Integrasi → Model AI lokal) for a draft and sends each one as an OpenMetadata suggestion. It never
 overwrites a description and never sends rows: only names, types and existing descriptions go to the model.
 Each table is drafted once per schema version (recorded in kai.catalog_assets), so a rejected suggestion is not
 sent again until the table's columns change. Off unless enabled (Admin Panel or KAI_CATALOG_ENABLED). Logs carry counts only.
@@ -36,18 +36,20 @@ def log(message):
 def config(env=os.environ):
     get = lambda name, default="": env.get(name, default).strip()
     required = {name: get(name) for name in ("KAI_CATALOG_DSN", "KAI_OPENMETADATA_URL", "KAI_OPENMETADATA_TOKEN",
-                                             "KAI_OPENMETADATA_SERVICE", "KAI_BATCH_MODEL", "KAI_BATCH_MODEL_API_KEY")}
+                                             "KAI_OPENMETADATA_SERVICE", "KAI_DRAFT_MODEL_URL")}
     missing = [name for name, value in required.items() if not value]
     if missing:
         raise ValueError("Catalog enabled but not configured: " + ", ".join(missing))
+    import local_models  # MCP image (/app); reads the shared /models/active
+    if not local_models.active():
+        raise ValueError("Catalog enabled but no local model is active (Admin Panel → Integrasi → Model AI lokal)")
     client, service = from_env(env)
     return {
         "dsn": required["KAI_CATALOG_DSN"], "om": client, "service": service,
         "databases": {d.strip() for d in get("KAI_CATALOG_DATABASES").split(",") if d.strip()},
         "max_tables": max(1, int(get("KAI_CATALOG_MAX_TABLES_PER_SCAN", "50"))),
         "scan_seconds": max(1, int(get("KAI_CATALOG_SCAN_HOURS", "24"))) * 3600,
-        "model": (get("KAI_BATCH_MODEL_BASE_URL", "https://ollama.com/v1").rstrip("/"),
-                  required["KAI_BATCH_MODEL"], required["KAI_BATCH_MODEL_API_KEY"]),
+        "model": (required["KAI_DRAFT_MODEL_URL"].rstrip("/"), local_models.active(), "local"),
     }
 
 
@@ -56,7 +58,7 @@ def chat(model, body):
     request = urllib.request.Request(
         f"{base}/chat/completions", data=json.dumps({**body, "model": name}).encode(),
         headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=600) as response:
         return json.loads(response.read())["choices"][0]["message"]["content"]
 
 

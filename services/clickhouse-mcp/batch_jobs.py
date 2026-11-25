@@ -2,11 +2,11 @@
 
 Rows are read once with the caller's own ClickHouse login, through the same gateway as execute_readonly_sql
 (SQL policy, readonly=1, query limits, audit). Labelling then runs in the background, in batches, through the
-chat provider's OpenAI-compatible API (KAI_BATCH_MODEL_*: Ollama Cloud today, Vertex later). The caller gets
+local model (local-llm, the one active in Admin Panel → Integrasi → Model AI lokal; row text never leaves the server). The caller gets
 a summary in chat and a short-lived signed CSV link (id, label, reason) that api streams back. kAI never
 writes to ClickHouse.
 ponytail: jobs live in MCP process memory for JOB_TTL and are lost on restart; persist them (Postgres or
-RustFS) if long jobs must survive restarts. Vertex needs an OAuth token provider here before the switch.
+RustFS) if long jobs must survive restarts.
 """
 
 import asyncio
@@ -29,6 +29,7 @@ from pydantic import Field
 from starlette.responses import JSONResponse, Response
 
 import integration_settings
+import local_models
 from sql_policy import UnsafeSQL, validate
 from tool_errors import GatewayError
 
@@ -55,13 +56,9 @@ def _number(values, key, default):
         return default
 
 
-def _config(values=None):
-    values = values if values is not None else _settings()
-    return (
-        (values.get("KAI_BATCH_MODEL_BASE_URL") or "https://ollama.com/v1").rstrip("/"),
-        values.get("KAI_BATCH_MODEL", ""),
-        values.get("KAI_BATCH_MODEL_API_KEY", ""),
-    )
+def _config():
+    """The local model (local-llm, no internet route): same server and active model as semantic drafts."""
+    return os.getenv("KAI_DRAFT_MODEL_URL", "").rstrip("/"), local_models.active() or "", "local"
 
 
 def _owner():
@@ -132,7 +129,7 @@ async def _label_with_retry(client, job, batch):
 async def _run(job):
     rows = job.pop("_rows")
     try:
-        async with httpx.AsyncClient(timeout=120, trust_env=False, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=600, trust_env=False, follow_redirects=False) as client:
             for start in range(0, len(rows), BATCH_SIZE):
                 batch = rows[start: start + BATCH_SIZE]
                 labels = await _label_with_retry(client, job, batch)
@@ -158,11 +155,11 @@ async def start_row_labeling(
     values = await asyncio.to_thread(_settings)
     if (values.get("KAI_BATCH_ENABLED") or "false").strip().lower() != "true":
         raise GatewayError("DEPENDENCY_UNAVAILABLE", "Bulk labelling is turned off on this server by the administrator.")
-    _, model, key = _config(values)
+    base, model, _ = _config()
     jobs_per_day = _number(values, "KAI_BATCH_JOBS_PER_DAY", 10)  # per user; ponytail: in memory, resets on restart
     sample_rows = min(MAX_ROWS, _number(values, "KAI_BATCH_SAMPLE_ROWS", 2000))  # above MAX_ROWS: random sample
-    if not model or not key:
-        raise GatewayError("DEPENDENCY_UNAVAILABLE", "Bulk labelling is not configured on this server (model or API key missing).")
+    if not base or not model:
+        raise GatewayError("DEPENDENCY_UNAVAILABLE", "Bulk labelling needs the local model; ask the administrator to activate one (Admin Panel → Integrasi → Model AI lokal).")
     labels = [label.strip() for label in labels]
     if any(not label or len(label) > 50 for label in labels) or len(set(labels)) != len(labels):
         raise GatewayError("INVALID_ARGUMENT", "Labels must be distinct, non-empty and at most 50 characters.")
@@ -189,9 +186,9 @@ async def start_row_labeling(
     _jobs[job_id] = {"owner": owner, "task": task.strip(), "labels": labels, "status": "running",
                      "created": time.time(), "total": len(rows), "results": [], "_rows": rows,
                      "id_column": payload["columns"][0], "population": population, "sampled": sampled,
-                     "_model": _config(values)}
+                     "_model": (base, model, "local")}
     asyncio.get_running_loop().create_task(_run(_jobs[job_id]))
-    minutes = max(1, round(len(rows) / BATCH_SIZE * 8 / 60))
+    minutes = max(1, round(len(rows) / BATCH_SIZE * 90 / 60))  # ponytail: ~90 s per batch on a CPU 7B, measure on the server
     result = {"job_id": job_id, "rows": len(rows), "estimated_minutes": minutes, "status": "running"}
     if sampled:
         result |= {"sampled": True, "population": population,

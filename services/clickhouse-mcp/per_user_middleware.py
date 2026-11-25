@@ -44,6 +44,7 @@ from row_search import search_rows_by_meaning
 from comment_sql import suggest_comment_sql
 from semantic import register_semantic_routes
 from semantic_drafts import register_draft_routes
+from metadata_catalog import register_metadata_routes
 from batch_jobs import get_row_labeling_job, register_job_routes, start_row_labeling
 from documents import create_document, register_file_routes
 from sql_tool import execute_readonly_sql
@@ -304,6 +305,7 @@ def setup_middleware(mcp):
     register_problem_routes(mcp)
     register_integration_routes(mcp)
     register_draft_routes(mcp)
+    register_metadata_routes(mcp)
     register_semantic_routes(mcp)
     mcp.add_tool(Tool.from_function(get_table_schema))
     mcp.add_tool(Tool.from_function(execute_readonly_sql))

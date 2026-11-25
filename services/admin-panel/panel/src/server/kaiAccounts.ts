@@ -111,7 +111,7 @@ export const auditLogFn = createServerFn({ method: 'GET' })
 
 // Integration settings (OpenMetadata + metadata draft worker). The token is write-only: never returned.
 export interface OpenMetadataSettings {
-  url: string; service: string; ca_cert: string; catalog_enabled: boolean; databases: string[]; scan_hours: number; max_tables: number;
+  url: string; service: string; ca_cert: string; catalog_enabled: boolean; databases: string[]; scan_hours: number; max_tables: number; sync_hours: number;
 }
 export interface IntegrationState {
   source: 'ui' | 'env' | 'none'; settings: OpenMetadataSettings; token_set: boolean; storage_available: boolean;
@@ -120,7 +120,7 @@ export interface IntegrationState {
 const openMetadataForm = z.object({
   url: z.string().max(2048), service: z.string().max(256), token: z.string().max(8192), ca_cert: z.string().max(65536),
   catalog_enabled: z.boolean(), databases: z.array(z.string().max(128)).max(100),
-  scan_hours: z.number().int().min(1).max(168), max_tables: z.number().int().min(1).max(1000),
+  scan_hours: z.number().int().min(1).max(168), max_tables: z.number().int().min(1).max(1000), sync_hours: z.number().int().min(1).max(168),
 }).strict();
 export const openMetadataFn = createServerFn({ method: 'GET' })
   .handler(async (): Promise<IntegrationState> => call('/api/admin/users/kai-integrations/openmetadata', SystemCapabilities.READ_CONFIGS));
@@ -222,7 +222,7 @@ export interface SemanticQueueEntry {
   tables_done: number; drafts_saved: number; drafts_skipped: number; message: string | null;
 }
 export interface SemanticJob {
-  id: string; status: 'running' | 'done' | 'failed' | 'cancelled'; started_by: string; started_at: string; finished_at: string | null;
+  id: string; status: 'running' | 'done' | 'failed' | 'cancelled'; started_by: string; started_by_name: string | null; started_at: string; finished_at: string | null;
   phase: string | null; current: string[]; current_database: string | null; group_started_at: string | null; queue: SemanticQueueEntry[];
   tables_total: number; tables_done: number; drafts_saved: number; drafts_skipped: number; issues: { item: string; reason: string }[];
   seconds_per_table: number | null; eta_seconds: number | null; message: string | null; model: string;
@@ -256,3 +256,92 @@ export const localModelsFn = createServerFn({ method: 'GET' })
 export const localModelActionFn = createServerFn({ method: 'POST' })
   .inputValidator(z.object({ action: z.enum(['download', 'pause', 'activate', 'delete']), model: z.string().max(128).optional() }).strict())
   .handler(async ({ data }): Promise<LocalModelState> => call(`/api/admin/users/kai-semantic/models/${data.action}`, SystemCapabilities.MANAGE_CONFIGS, 'POST', { model: data.model }));
+
+// Metadata kept in K-AI (Admin Panel → Metadata): an admin-defined field template, coverage per table, review, AI drafts
+// (local model, same job shape as semantic drafts) and the export the client's catalog ingests.
+export type MetadataLevel = 'table' | 'column';
+export type MetadataValue = string | boolean;
+export interface MetadataField {
+  id: string; key: string; label: string; level: MetadataLevel; type: 'text' | 'choice' | 'boolean'; options: string[];
+  fill: 'ai' | 'manual'; hint: string; required: boolean; active: boolean;
+}
+export interface MetadataValues { table?: Record<string, MetadataValue>; columns?: Record<string, Record<string, MetadataValue>> }
+export type MetadataStatus = 'none' | 'draft' | 'partial' | 'ready' | 'complete';
+export interface MetadataTableRow { name: string; ref: string; comment: string; rows: number | null; columns: number; filled: number; required: number; status: MetadataStatus; updated_at: string | null }
+export interface MetadataTablePage { database: string; tables: MetadataTableRow[]; total: number; counts: Record<MetadataStatus, number> }
+export interface MetadataTableQuery { database: string; status?: MetadataStatus; q?: string; sort?: 'name' | 'status' | 'filled' | 'columns'; dir?: 'asc' | 'desc'; page?: number; size?: PageSize }
+export interface MetadataDetail {
+  ref: string; comment: string; catalog_description: string; rows: number | null; columns: { name: string; type: string; comment: string; catalog_description: string }[]; fields: MetadataField[];
+  verified: MetadataValues; proposed: MetadataValues; status: MetadataStatus; filled: number; required: number; updated_at: string | null;
+}
+/** covered = tables with a draft waiting for review (the draft job skips them); described = tables with a description. */
+export interface MetadataDatabase extends SemanticDatabase { described: number; ready: number }
+type ExportField = Pick<MetadataField, 'key' | 'label' | 'type' | 'options'>;
+/** Table and column metadata as separate lists, like catalogs that keep them as different entities. */
+export interface MetadataExport {
+  fields: { table: ExportField[]; column: ExportField[] };
+  tables: { database: string; table: string; fields: Record<string, MetadataValue> }[];
+  columns: { database: string; table: string; column: string; fields: Record<string, MetadataValue> }[];
+}
+const metadataValue = z.union([z.string().max(1000), z.boolean(), z.null()]);
+const metadataValues = z.object({
+  table: z.record(z.string().max(40), metadataValue).optional(),
+  columns: z.record(z.string().max(256), z.record(z.string().max(40), metadataValue)).optional(),
+}).strict();
+const metadataField = z.object({
+  id: z.string().max(40), key: z.string().max(64), label: z.string().max(80), level: z.enum(['table', 'column']),
+  type: z.enum(['text', 'choice', 'boolean']), options: z.array(z.string().max(80)).max(30), fill: z.enum(['ai', 'manual']),
+  hint: z.string().max(300), required: z.boolean(), active: z.boolean(),
+}).strict();
+export const metadataFieldsFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<{ settings: { fields: MetadataField[] }; updated_at: string | null; storage_available: boolean }> =>
+    call('/api/admin/users/kai-integrations/metadata_fields', SystemCapabilities.READ_CONFIGS));
+export const saveMetadataFieldsFn = createServerFn({ method: 'POST' }).inputValidator(z.object({ fields: z.array(metadataField).min(1).max(30) }).strict())
+  .handler(async ({ data }): Promise<{ settings: { fields: MetadataField[] } }> =>
+    call('/api/admin/users/kai-integrations/metadata_fields', SystemCapabilities.MANAGE_CONFIGS, 'PUT', data));
+export const metadataDatabasesFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<{ databases: MetadataDatabase[] }> => call('/api/admin/users/kai-metadata/databases', SystemCapabilities.READ_CONFIGS));
+export const metadataTablesFn = createServerFn({ method: 'GET' })
+  .inputValidator(z.object({
+    database: z.string().min(1).max(128), status: z.enum(['none', 'draft', 'partial', 'ready', 'complete']).optional(), q: z.string().max(100).optional(),
+    sort: z.enum(['name', 'status', 'filled', 'columns']).optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.number().int().min(1).max(100000).optional(), size: pageSize.optional(),
+  }).strict())
+  .handler(async ({ data }): Promise<MetadataTablePage> => call(`/api/admin/users/kai-metadata/tables?${search(data)}`, SystemCapabilities.READ_CONFIGS));
+export const metadataTableFn = createServerFn({ method: 'GET' }).inputValidator(z.object({ ref }).strict())
+  .handler(async ({ data }): Promise<MetadataDetail> => call(`/api/admin/users/kai-metadata/table?${search(data)}`, SystemCapabilities.READ_CONFIGS));
+export const reviewMetadataFn = createServerFn({ method: 'POST' })
+  .inputValidator(z.object({ ref, action: z.enum(['approve', 'reject']), values: metadataValues.optional() }).strict())
+  .handler(async ({ data }): Promise<MetadataDetail> => call('/api/admin/users/kai-metadata/table', SystemCapabilities.MANAGE_CONFIGS, 'PUT', data));
+export const metadataDraftsFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<SemanticDraftState> => call('/api/admin/users/kai-metadata/drafts', SystemCapabilities.READ_CONFIGS));
+export const startMetadataDraftsFn = createServerFn({ method: 'POST' }).inputValidator(z.object({ databases: z.array(z.string().min(1).max(128)).min(1).max(20) }).strict())
+  .handler(async ({ data }): Promise<SemanticDraftState> => call('/api/admin/users/kai-metadata/drafts', SystemCapabilities.MANAGE_CONFIGS, 'POST', data));
+export const stopMetadataDraftsFn = createServerFn({ method: 'POST' })
+  .handler(async (): Promise<SemanticDraftState> => call('/api/admin/users/kai-metadata/drafts', SystemCapabilities.MANAGE_CONFIGS, 'DELETE', {}));
+export const metadataExportFn = createServerFn({ method: 'GET' }).inputValidator(z.object({ database: z.string().max(128).optional() }).strict())
+  .handler(async ({ data }): Promise<MetadataExport> => call(`/api/admin/users/kai-metadata/export?${search(data)}`, SystemCapabilities.READ_CONFIGS));
+/** What a local-model draft job panel calls; semantic and metadata jobs share the same job shape. */
+export interface DraftApi {
+  key: string; databasesKey: string; invalidate: string; intro: string; skipNote: string; covered: string; reviewLabel: string;
+  state: () => Promise<SemanticDraftState>; start: (databases: string[]) => Promise<SemanticDraftState>; stop: () => Promise<SemanticDraftState>;
+  databases: () => Promise<{ databases: SemanticDatabase[] }>;
+}
+
+// Findings the AI reports to the data team (schema drift, likely PII without a tag, no description), and catalog sync.
+export type FindingKind = 'column_not_in_catalog' | 'column_gone' | 'table_not_in_catalog' | 'pii_untagged' | 'no_description';
+export interface CatalogStatus { configured: boolean; ok: boolean | null; synced_at: string | null; tables: number; error: string | null; every_hours: number }
+export interface Finding { kind: FindingKind; table: string; ref: string; column: string | null; detail: string }
+export interface FindingsSummary { databases: number; total: number; counts: Record<FindingKind, number>; checked_at: string | null }
+export interface FindingsPage { database: string; findings: Finding[]; total: number; checked_at: string; counts: Record<FindingKind, number>; catalog: CatalogStatus }
+const findingKind = z.enum(['column_not_in_catalog', 'column_gone', 'table_not_in_catalog', 'pii_untagged', 'no_description']);
+export const metadataFindingsFn = createServerFn({ method: 'GET' })
+  .inputValidator(z.object({ database: z.string().min(1).max(128), kind: findingKind.optional(), page: z.number().int().min(1).max(100000).optional(), size: pageSize.optional() }).strict())
+  .handler(async ({ data }): Promise<FindingsPage> => call(`/api/admin/users/kai-metadata/findings?${search(data)}`, SystemCapabilities.READ_CONFIGS));
+export const checkMetadataFindingsFn = createServerFn({ method: 'POST' })
+  .handler(async (): Promise<FindingsSummary> => call('/api/admin/users/kai-metadata/findings', SystemCapabilities.READ_CONFIGS, 'POST', {}));
+export const metadataFindingsSummaryFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<FindingsSummary> => call('/api/admin/users/kai-metadata/findings/summary', SystemCapabilities.READ_CONFIGS));
+export const catalogStatusFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<CatalogStatus> => call('/api/admin/users/kai-metadata/catalog', SystemCapabilities.READ_CONFIGS));
+export const syncCatalogFn = createServerFn({ method: 'POST' })
+  .handler(async (): Promise<CatalogStatus> => call('/api/admin/users/kai-metadata/catalog', SystemCapabilities.MANAGE_CONFIGS, 'POST', {}));

@@ -62,9 +62,7 @@ def env_checks(env, mode):
     if value(env.get("KAI_AGENT_PROVIDER", "")) not in ("google", EXPRESS) and not value(env.get("OLLAMA_API_KEY", "")):
         rows.append(("WARN", "chat model key", "OLLAMA_API_KEY empty: chat can use a key set in the Admin Panel"))
     if value(env.get("KAI_BATCH_ENABLED", "false")).lower() == "true":
-        batch_key = value(env.get("KAI_BATCH_MODEL_API_KEY", "")) or value(env.get("OLLAMA_API_KEY", ""))
-        rows.append(("WARN", "bulk labelling", "KAI_BATCH_ENABLED=true but no OLLAMA_API_KEY/KAI_BATCH_MODEL_API_KEY in .env")
-                    if not batch_key else ("PASS", "bulk labelling", "enabled: row text is sent to the model provider"))
+        rows.append(("PASS", "bulk labelling", "enabled: runs on the local model (make llm-up, active model in Admin Panel)"))
     if value(env.get("KAI_MCP_ENABLED", "false")).lower() == "true" and not value(env.get("CLICKHOUSE_HOST", "")):
         rows.append(("FAIL", "ClickHouse", "KAI_MCP_ENABLED=true but CLICKHOUSE_HOST is empty"))
     try:

@@ -2,7 +2,7 @@
 
 Sections (one row each in kai.integration_settings, kai_catalog role, KAI_CATALOG_DSN):
   openmetadata  OpenMetadata connection + catalog draft worker (bot token secret)
-  batch_model   model for bulk row labelling and metadata drafts (API key secret)
+  batch_model   bulk row labelling on/off and limits (runs on the local model)
   limits        ClickHouse query ceilings + audit log retention
   smtp          outgoing mail for activation / password reset links (password secret)
 Secrets are AES-256-GCM encrypted with the binding keyring and never returned: the panel only learns whether
@@ -31,7 +31,8 @@ from credential_crypto import load_keyring
 NAME = "openmetadata"
 SECRET = "KAI_OPENMETADATA_TOKEN"
 FIELDS = ("KAI_OPENMETADATA_URL", "KAI_OPENMETADATA_SERVICE", "KAI_OPENMETADATA_CA_CERT", SECRET,
-          "KAI_CATALOG_ENABLED", "KAI_CATALOG_DATABASES", "KAI_CATALOG_SCAN_HOURS", "KAI_CATALOG_MAX_TABLES_PER_SCAN")
+          "KAI_CATALOG_ENABLED", "KAI_CATALOG_DATABASES", "KAI_CATALOG_SCAN_HOURS", "KAI_CATALOG_MAX_TABLES_PER_SCAN",
+          "KAI_CATALOG_SYNC_HOURS")
 DATABASE = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 
 
@@ -157,6 +158,7 @@ def clean(body, current):
         "KAI_CATALOG_DATABASES": ",".join(sorted(set(databases))),
         "KAI_CATALOG_SCAN_HOURS": str(_int(body.get("scan_hours", 24), 1, 168, "Interval scan (jam)")),
         "KAI_CATALOG_MAX_TABLES_PER_SCAN": str(_int(body.get("max_tables", 50), 1, 1000, "Batas tabel per scan")),
+        "KAI_CATALOG_SYNC_HOURS": str(_int(body.get("sync_hours", 24), 1, 168, "Interval sinkron katalog (jam)")),
     }
 
 
@@ -195,6 +197,7 @@ def public(settings, row):
             "databases": [d for d in settings["KAI_CATALOG_DATABASES"].split(",") if d.strip()],
             "scan_hours": int(settings["KAI_CATALOG_SCAN_HOURS"] or 24),
             "max_tables": int(settings["KAI_CATALOG_MAX_TABLES_PER_SCAN"] or 50),
+            "sync_hours": int(settings["KAI_CATALOG_SYNC_HOURS"] or 24),
         },
         "token_set": bool(settings[SECRET]),
         "storage_available": bool(os.environ.get("KAI_CATALOG_DSN")),
@@ -210,37 +213,20 @@ def _number(text, default):
         return default
 
 
-DEFAULT_MODEL_URL = "https://ollama.com/v1"
-MODEL_NAME = re.compile(r"[A-Za-z0-9._:/@-]{1,200}")
-
-
 def clean_batch(body, current):
-    """Batch model form: endpoint, model, API key (empty keeps the saved one), labelling on/off and limits."""
+    """Bulk labelling on/off and limits; the model is the local one (Semantic layer)."""
     if not isinstance(body, dict):
         raise SettingsError("Isian tidak valid.")
-    text = lambda key, limit: (body.get(key) if isinstance(body.get(key), str) else "").strip()[:limit]
-    url, model = text("base_url", 2048) or DEFAULT_MODEL_URL, text("model", 200)
-    key = text("api_key", 8192) or current.get("KAI_BATCH_MODEL_API_KEY", "")
-    parts = urllib.parse.urlsplit(url)
-    if parts.scheme not in ("https", "http") or not parts.hostname or parts.username or parts.query or parts.fragment:
-        raise SettingsError("Alamat model harus URL API yang kompatibel OpenAI, mis. https://ollama.com/v1")
-    if model and not MODEL_NAME.fullmatch(model):
-        raise SettingsError("Nama model hanya boleh huruf, angka, dan . _ : / @ -")
-    enabled = body.get("enabled") is True
-    if enabled and not (model and key):
-        raise SettingsError("Pelabelan massal butuh nama model dan API key.")
     return {
-        "KAI_BATCH_ENABLED": "true" if enabled else "false", "KAI_BATCH_MODEL_BASE_URL": url.rstrip("/"),
-        "KAI_BATCH_MODEL": model, "KAI_BATCH_MODEL_API_KEY": key,
+        "KAI_BATCH_ENABLED": "true" if body.get("enabled") is True else "false",
         "KAI_BATCH_JOBS_PER_DAY": str(_int(body.get("jobs_per_day", 10), 1, 1000, "Batas job per hari")),
         "KAI_BATCH_SAMPLE_ROWS": str(_int(body.get("sample_rows", 2000), 100, 5000, "Ukuran sampel")),
     }
 
 
 def public_batch(settings, row):
-    return {**_meta(settings, row, bool(settings["KAI_BATCH_MODEL_API_KEY"])), "settings": {
+    return {**_meta(settings, row), "settings": {
         "enabled": settings["KAI_BATCH_ENABLED"].strip().lower() == "true",
-        "base_url": settings["KAI_BATCH_MODEL_BASE_URL"] or DEFAULT_MODEL_URL, "model": settings["KAI_BATCH_MODEL"],
         "jobs_per_day": _number(settings["KAI_BATCH_JOBS_PER_DAY"], 10),
         "sample_rows": _number(settings["KAI_BATCH_SAMPLE_ROWS"], 2000)}}
 
@@ -384,10 +370,8 @@ def public_pricing(settings, row):
 
 SECTIONS = {
     NAME: {"fields": FIELDS, "secret": SECRET, "marker": "KAI_OPENMETADATA_URL", "clean": clean, "public": public},
-    "batch_model": {"fields": ("KAI_BATCH_ENABLED", "KAI_BATCH_MODEL_BASE_URL", "KAI_BATCH_MODEL", "KAI_BATCH_MODEL_API_KEY",
-                               "KAI_BATCH_JOBS_PER_DAY", "KAI_BATCH_SAMPLE_ROWS"),
-                    "secret": "KAI_BATCH_MODEL_API_KEY", "marker": "KAI_BATCH_MODEL", "clean": clean_batch,
-                    "public": public_batch},
+    "batch_model": {"fields": ("KAI_BATCH_ENABLED", "KAI_BATCH_JOBS_PER_DAY", "KAI_BATCH_SAMPLE_ROWS"),
+                    "secret": None, "marker": None, "clean": clean_batch, "public": public_batch},
     "limits": {"fields": tuple(LIMIT_DEFAULTS), "secret": None, "marker": None, "clean": clean_limits,
                "public": public_limits},
     "smtp": {"fields": ("KAI_SMTP_HOST", "KAI_SMTP_PORT", "KAI_SMTP_SECURITY", "KAI_SMTP_USERNAME", "KAI_SMTP_PASSWORD",

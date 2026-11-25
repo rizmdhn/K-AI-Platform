@@ -1,19 +1,21 @@
-// Admin Panel settings sections (OpenMetadata, batch model, limits, SMTP, pricing) and the semantic layer. Viewing needs read:configs, saving/testing
+// Admin Panel settings sections (OpenMetadata, bulk labelling, limits, SMTP, pricing) and the semantic layer. Viewing needs read:configs, saving/testing
 // manage:configs. Proxies the MCP's internal routes; the editor id comes from the session. Secrets go in, never out.
 const { AccountError } = require("./accounts.cjs");
 const MCP = "http://clickhouse-mcp:8000/v1/internal/integrations/";
 const MAIL = "http://clickhouse-mcp:8000/v1/internal/mail";
 const SEMANTIC = "http://clickhouse-mcp:8000/v1/internal/semantic";
+const METADATA = "http://clickhouse-mcp:8000/v1/internal/metadata";
 // Semantic layer form fields; the MCP validates them (SQL safety, names) and keeps only what the kind uses.
 const SEMANTIC_FIELDS = ["kind", "name", "status", "description", "synonyms", "table", "expression", "metric_type", "unit",
   "time_column", "dimensions", "filter", "question", "sql"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SECTIONS = {
-  openmetadata: ["url", "service", "token", "ca_cert", "catalog_enabled", "databases", "scan_hours", "max_tables"],
-  batch_model: ["enabled", "base_url", "model", "api_key", "jobs_per_day", "sample_rows"],
+  openmetadata: ["url", "service", "token", "ca_cert", "catalog_enabled", "databases", "scan_hours", "max_tables", "sync_hours"],
+  batch_model: ["enabled", "jobs_per_day", "sample_rows"],
   limits: ["max_execution_seconds", "max_memory_gb", "max_rows_million", "max_read_gb", "log_retention_days"],
   smtp: ["host", "port", "security", "username", "password", "from", "from_name"],
   pricing: ["input_usd_per_million", "cached_input_usd_per_million", "output_usd_per_million", "usd_to_idr"],
+  metadata_fields: ["fields"],
 };
 
 function createIntegrations({ hasCapability, fetchImpl = fetch }) {
@@ -33,7 +35,7 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
       const response = await fetchImpl(base + path, { method, redirect: "error", signal: controller.signal,
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
       const text = await response.text();
-      const value = text.length <= 1_000_000 ? JSON.parse(text) : {};
+      const value = text.length <= 20_000_000 ? JSON.parse(text) : {};
       if (!response.ok) throw new AccountError(typeof value.message === "string" ? value.message : "Pengaturan integrasi tidak tersedia.", [400, 409].includes(response.status) ? response.status : 503);
       return value;
     } catch (error) {
@@ -57,6 +59,7 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
     for (const key of keys) if (typeof query?.[key] === "string" && query[key] && query[key].length <= 200) params.set(key, query[key]);
     return params;
   };
+  const starter = (req) => String(req.user?.name || req.user?.username || req.user?.email || "").slice(0, 200);
   const semanticForm = (body) => Object.fromEntries(SEMANTIC_FIELDS.filter((k) => body && Object.hasOwn(body, k)).map((k) => [k, body[k]]));
   const form = (name, body) => Object.fromEntries(SECTIONS[name].filter((k) => body && Object.hasOwn(body, k)).map((k) => [k, body[k]]));
   return {
@@ -89,7 +92,7 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
       const id = await allowed(req, true);
       const databases = req.body?.databases;
       if (!Array.isArray(databases) || !databases.length || !databases.every((d) => typeof d === "string")) throw new AccountError("Pilih database.");
-      return mcp("/drafts", "POST", { databases, updated_by: id }, SEMANTIC);
+      return mcp("/drafts", "POST", { databases, updated_by: id, started_by_name: starter(req) }, SEMANTIC);
     },
     semanticDraftStop: async (req) => { await allowed(req, true); return mcp("/drafts", "DELETE", {}, SEMANTIC); },
     /** Local model manager (catalog download with checksum, pause/resume, activate, delete); viewing needs read:configs. */
@@ -103,6 +106,48 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
       return mcp(`/models/${action}`, "POST", { model: req.body.model }, SEMANTIC);
     },
     semanticDatabases: async (req) => { const id = await allowed(req, true); return mcp(`/databases?user=${id}`, "GET", undefined, SEMANTIC); },
+    /** Metadata kept in K-AI (Admin Panel → Metadata): coverage, review, AI draft job and export; the MCP validates values. */
+    metadataDatabases: async (req) => { const id = await allowed(req, false); return mcp(`/databases?user=${id}`, "GET", undefined, METADATA); },
+    metadataTables: async (req) => {
+      const id = await allowed(req, false);
+      const params = pick(req.query, ["database", "status", "q", "sort", "dir", "page", "size"]);
+      params.set("user", id);
+      return mcp(`/tables?${params}`, "GET", undefined, METADATA);
+    },
+    metadataTable: async (req) => {
+      const id = await allowed(req, false);
+      const params = pick(req.query, ["ref"]);
+      params.set("user", id);
+      return mcp(`/table?${params}`, "GET", undefined, METADATA);
+    },
+    metadataReview: async (req) => {
+      const id = await allowed(req, true);
+      const { ref, action, values } = req.body ?? {};
+      return mcp("/table", "PUT", { ref, action, values, updated_by: id }, METADATA);
+    },
+    metadataDrafts: async (req) => { await allowed(req, false); return mcp("/drafts", "GET", undefined, METADATA); },
+    metadataDraftStart: async (req) => {
+      const id = await allowed(req, true);
+      const databases = req.body?.databases;
+      if (!Array.isArray(databases) || !databases.length || !databases.every((d) => typeof d === "string")) throw new AccountError("Pilih database.");
+      return mcp("/drafts", "POST", { databases, updated_by: id, started_by_name: starter(req) }, METADATA);
+    },
+    metadataDraftStop: async (req) => { await allowed(req, true); return mcp("/drafts", "DELETE", {}, METADATA); },
+    metadataExport: async (req) => {
+      await allowed(req, false);
+      const params = pick(req.query, ["database"]);
+      return mcp(params.size ? `/export?${params}` : "/export", "GET", undefined, METADATA);
+    },
+    metadataFindings: async (req) => {
+      const id = await allowed(req, false);
+      const params = pick(req.query, ["database", "kind", "page", "size"]);
+      params.set("user", id);
+      return mcp(`/findings?${params}`, "GET", undefined, METADATA);
+    },
+    metadataFindingsCheck: async (req) => { const id = await allowed(req, false); return mcp(`/findings?user=${id}`, "POST", {}, METADATA); },
+    metadataFindingsSummary: async (req) => { await allowed(req, false); return mcp("/findings/summary", "GET", undefined, METADATA); },
+    catalogStatus: async (req) => { await allowed(req, false); return mcp("/catalog", "GET", undefined, METADATA); },
+    catalogSync: async (req) => { await allowed(req, true); return mcp("/catalog", "POST", {}, METADATA); },
     testSmtp: async (req) => {
       await allowed(req, true);
       if (typeof req.body?.to !== "string") throw new AccountError("Isi alamat email tujuan.");

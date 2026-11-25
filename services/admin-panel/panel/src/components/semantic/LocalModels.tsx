@@ -92,7 +92,7 @@ export function LocalModels({ canManage }: { canManage: boolean }) {
       <h3 className="font-medium">Model AI lokal</h3>
       {data && <Badge text={data.router === 'ready' ? 'Server model berjalan' : 'Server model tidak berjalan'} state={data.router === 'ready' ? 'success' : 'danger'} />}
     </div>
-    <p className="text-sm text-(--cui-color-text-muted)">Model ini berjalan di CPU server dan hanya dipakai untuk menyusun draf semantic layer. Hanya model yang Anda pilih yang diunduh dari Hugging Face, lalu checksum-nya diperiksa sebelum dipakai. Setelah unduhan selesai atau model dihapus, server model memuat ulang daftarnya sendiri dalam beberapa detik; layanan lain tidak terganggu.</p>
+    <p className="text-sm text-(--cui-color-text-muted)">Model ini berjalan di CPU server, tanpa akses internet, dan dipakai untuk semua tugas AI selain chat: draf semantic layer, pelabelan baris massal, dan draf metadata OpenMetadata. Data yang diproses tidak keluar server. Hanya model yang Anda pilih yang diunduh dari Hugging Face, lalu checksum-nya diperiksa sebelum dipakai. Setelah unduhan selesai atau model dihapus, server model memuat ulang daftarnya sendiri dalam beberapa detik; layanan lain tidak terganggu.</p>
     {query.isError && <Notice tone="error">Status model lokal tidak bisa dibaca.</Notice>}
     {data?.router === 'unavailable' && <Notice tone="warning">Jalankan <code>make llm-up</code> di server untuk menyalakan server model. Unduhan dan penghapusan tetap bisa dilakukan.</Notice>}
     {data?.disk && <span className="text-xs text-(--cui-color-text-muted)">Ruang disk server: {gb(data.disk.free)} kosong dari {gb(data.disk.total)}.</span>}

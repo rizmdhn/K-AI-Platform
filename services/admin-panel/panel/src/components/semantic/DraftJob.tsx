@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Badge, Button } from '@clickhouse/click-ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DraftModelStatus, QueueStatus, SemanticJob } from '@/server/kaiAccounts';
+import type { DraftApi, DraftModelStatus, QueueStatus, SemanticJob } from '@/server/kaiAccounts';
 import { semanticDatabasesFn, semanticDraftsFn, startSemanticDraftsFn, stopSemanticDraftsFn } from '@/server/kaiAccounts';
 import { Notice, errorText } from '../users/AccountFields';
 const MODEL: Record<DraftModelStatus, { label: string; state: 'success' | 'neutral' | 'danger' }> = {
@@ -44,10 +44,10 @@ function Count({ label, value, hint }: { label: string; value: number; hint?: st
     {hint && <span className="text-xs text-(--cui-color-text-muted)">{hint}</span>}
   </div>;
 }
-function Outcome({ job }: { job: SemanticJob }) {
+function Outcome({ job, skipNote }: { job: SemanticJob; skipNote: string }) {
   const where = job.queue.map(e => e.database).join(', ');
   if (job.status === 'failed') return <Notice tone="error">{job.message ?? 'Job gagal.'} Draf yang sudah tersimpan tetap ada.</Notice>;
-  if (job.status === 'cancelled') return <Notice tone="info">Dihentikan setelah {whole.format(job.tables_done)} tabel. {whole.format(job.drafts_saved)} draf tersimpan dan bisa ditinjau. Jalankan lagi kapan saja: tabel yang sudah punya definisi dilewati.</Notice>;
+  if (job.status === 'cancelled') return <Notice tone="info">Dihentikan setelah {whole.format(job.tables_done)} tabel. {whole.format(job.drafts_saved)} draf tersimpan dan bisa ditinjau. Jalankan lagi kapan saja: {skipNote}</Notice>;
   if (job.status === 'done') return <Notice tone="success">Selesai: {whole.format(job.drafts_saved)} draf dari {whole.format(job.tables_done)} tabel ({where}) dalam {duration((Date.parse(job.finished_at ?? job.started_at) - Date.parse(job.started_at)) / 1000)}. Draf baru dipakai agent setelah disetujui.</Notice>;
   return null;
 }
@@ -76,6 +76,12 @@ function Progress({ job, fetchedAt, canManage, onStop, stopping }: { job: Semant
     </dl>
   </div>;
 }
+/** Who started the job and when, so every admin watching the shared job knows whose run it is. */
+function Starter({ job }: { job: SemanticJob }) {
+  const at = new Date(job.started_at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+  return <p className="text-xs text-(--cui-color-text-muted)">Dimulai oleh <b className="font-medium text-(--cui-color-text-default)">{job.started_by_name || 'admin lain'}</b>, {at}
+    {job.status === 'running' ? '. Semua admin melihat progres yang sama; admin yang boleh mengubah pengaturan dapat menghentikannya.' : '.'}</p>;
+}
 function Queue({ job }: { job: SemanticJob }) {
   if (job.queue.length < 2 && job.status !== 'running') return null;
   return <table className="w-full text-left text-sm">
@@ -101,17 +107,24 @@ function Issues({ job }: { job: SemanticJob }) {
     {more > 0 && <p className="mt-1 text-xs text-(--cui-color-text-muted)">dan {whole.format(more)} lainnya.</p>}
   </details>;
 }
-/** Start and follow the local-model draft job (one or more databases, in order); drafts appear in review as it runs. */
-export function DraftJob({ canManage, onReview }: { canManage: boolean; onReview: () => void }) {
+export const SEMANTIC_DRAFTS: DraftApi = {
+  key: 'kaiSemanticDrafts', databasesKey: 'kaiSemanticDatabases', invalidate: 'kaiSemantic', covered: 'Sudah ada definisi', reviewLabel: 'draf',
+  intro: 'Model AI lokal di server membaca nama, tipe, dan komentar kolom, memakai akses ClickHouse akun Anda. Isi data tidak dibaca dan tidak ada yang dikirim ke luar server. Setiap draf diperiksa ke ClickHouse sebelum disimpan; tabel yang sudah punya definisi dilewati, jadi job boleh dihentikan dan dilanjutkan. Halaman ini boleh ditutup.',
+  skipNote: 'tabel yang sudah punya definisi dilewati.',
+  state: () => semanticDraftsFn(), start: databases => startSemanticDraftsFn({ data: { databases } }), stop: () => stopSemanticDraftsFn(),
+  databases: () => semanticDatabasesFn(),
+};
+/** Start and follow a local-model draft job (one or more databases, in order); drafts appear in review as it runs. */
+export function DraftJob({ canManage, onReview, api = SEMANTIC_DRAFTS }: { canManage: boolean; onReview: () => void; api?: DraftApi }) {
   const client = useQueryClient();
-  const state = useQuery({ queryKey: ['kaiSemanticDrafts'], queryFn: () => semanticDraftsFn(), retry: false,
+  const state = useQuery({ queryKey: [api.key], queryFn: api.state, retry: false,
     refetchInterval: query => (query.state.data?.job?.status === 'running' ? 5000 : false) });
-  const databases = useQuery({ queryKey: ['kaiSemanticDatabases'], queryFn: () => semanticDatabasesFn(), retry: false, enabled: canManage });
+  const databases = useQuery({ queryKey: [api.databasesKey], queryFn: api.databases, retry: false, enabled: canManage });
   const [picked, setPicked] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const job = state.data?.job ?? null, model = state.data?.model;
   const running = job?.status === 'running';
   const saved = job?.drafts_saved ?? 0;
-  useEffect(() => { void client.invalidateQueries({ queryKey: ['kaiSemantic'] }); }, [saved, job?.status, client]);
+  useEffect(() => { void client.invalidateQueries({ queryKey: [api.invalidate] }); }, [saved, job?.status, client, api.invalidate]);
   const rows = databases.data?.databases ?? [];
   const todo = rows.filter(d => picked.includes(d.name)).reduce((n, d) => n + Math.max(0, d.tables - d.covered), 0);
   const speed = job?.seconds_per_table ?? DEFAULT_SECONDS_PER_TABLE;
@@ -120,7 +133,7 @@ export function DraftJob({ canManage, onReview }: { canManage: boolean; onReview
   async function act(action: () => Promise<unknown>) {
     setBusy(true); setError('');
     try {
-      client.setQueryData(['kaiSemanticDrafts'], await action());
+      client.setQueryData([api.key], await action());
       setPicked([]);
     } catch (cause) {
       setError(errorText(cause, 'Permintaan gagal. Coba lagi.'));
@@ -133,12 +146,13 @@ export function DraftJob({ canManage, onReview }: { canManage: boolean; onReview
       <h3 className="font-medium">Buat draf dengan AI</h3>
       {model && <Badge text={`${MODEL[model.status].label}${model.status === 'ready' ? ` (${model.name})` : ''}`} state={MODEL[model.status].state} />}
     </div>
-    <p className="text-sm text-(--cui-color-text-muted)">Model AI lokal di server membaca nama, tipe, dan komentar kolom, memakai akses ClickHouse akun Anda. Isi data tidak dibaca dan tidak ada yang dikirim ke luar server. Setiap draf diperiksa ke ClickHouse sebelum disimpan; tabel yang sudah punya definisi dilewati, jadi job boleh dihentikan dan dilanjutkan. Halaman ini boleh ditutup.</p>
+    <p className="text-sm text-(--cui-color-text-muted)">{api.intro}</p>
     {state.isError && <Notice tone="error">Status pembuatan draf tidak bisa dibaca.</Notice>}
-    {model && model.status !== 'ready' && !running && <Notice tone="info">{model.status === 'no_model' ? 'Unduh lalu aktifkan model di bagian Model AI lokal sebelum membuat draf.' : `${MODEL[model.status].label}. Lihat bagian Model AI lokal.`}</Notice>}
-    {job && running && <Progress job={job} fetchedAt={state.dataUpdatedAt} canManage={canManage} stopping={busy} onStop={() => void act(() => stopSemanticDraftsFn())} />}
-    {job && !running && <Outcome job={job} />}
-    {job && job.drafts_saved > 0 && <Button type="secondary" label={`Tinjau ${whole.format(job.drafts_saved)} draf`} onClick={onReview} />}
+    {model && model.status !== 'ready' && !running && <Notice tone="info">{model.status === 'no_model' ? 'Unduh lalu aktifkan model di Integrasi → Model AI lokal sebelum membuat draf.' : `${MODEL[model.status].label}. Lihat Integrasi → Model AI lokal.`}</Notice>}
+    {job && <Starter job={job} />}
+    {job && running && <Progress job={job} fetchedAt={state.dataUpdatedAt} canManage={canManage} stopping={busy} onStop={() => void act(api.stop)} />}
+    {job && !running && <Outcome job={job} skipNote={api.skipNote} />}
+    {job && job.drafts_saved > 0 && <Button type="secondary" label={`Tinjau ${whole.format(job.drafts_saved)} ${api.reviewLabel}`} onClick={onReview} />}
     {job && <div className="grid grid-cols-3 gap-2">
       <Count label="Draf tersimpan" value={job.drafts_saved} />
       <Count label="Draf dilewati" value={job.drafts_skipped} hint="Tidak lolos pemeriksaan" />
@@ -154,7 +168,7 @@ export function DraftJob({ canManage, onReview }: { canManage: boolean; onReview
       {rows.length > 0 && <div className="max-h-72 overflow-y-auto rounded-md border border-(--cui-color-stroke-default)"><table className="w-full text-left text-sm">
         <thead className="sticky top-0 bg-(--cui-color-background-muted) text-xs text-(--cui-color-text-muted)"><tr>
           <th className="w-8 px-3 py-2" /><th className="px-3 py-2 font-medium">Database</th><th className="px-3 py-2 text-right font-medium">Tabel</th>
-          <th className="px-3 py-2 text-right font-medium">Sudah ada definisi</th><th className="px-3 py-2 text-right font-medium">Akan diproses</th></tr></thead>
+          <th className="px-3 py-2 text-right font-medium">{api.covered}</th><th className="px-3 py-2 text-right font-medium">Akan diproses</th></tr></thead>
         <tbody>{rows.map(d => { const left = Math.max(0, d.tables - d.covered); return <tr key={d.name} className="border-t border-(--cui-color-stroke-default)">
           <td className="px-3 py-1.5"><input type="checkbox" aria-label={`Pilih ${d.name}`} checked={picked.includes(d.name)} disabled={!left || busy} onChange={() => toggle(d.name)} /></td>
           <td className="px-3 py-1.5 font-mono">{d.name}</td>
@@ -165,7 +179,7 @@ export function DraftJob({ canManage, onReview }: { canManage: boolean; onReview
       </table></div>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="primary" label={busy ? 'Memulai…' : startLabel}
-          disabled={busy || !picked.length || model?.status !== 'ready' || !todo} onClick={() => void act(() => startSemanticDraftsFn({ data: { databases: picked } }))} />
+          disabled={busy || !picked.length || model?.status !== 'ready' || !todo} onClick={() => void act(() => api.start(picked))} />
         {todo > 0 && <span className="text-xs text-(--cui-color-text-muted)">{whole.format(todo)} tabel, perkiraan ±{duration(todo * speed)} ({job?.seconds_per_table ? 'dari kecepatan job terakhir' : 'perkiraan awal'}; diperbarui setelah kelompok pertama).</span>}
       </div>
     </div>}

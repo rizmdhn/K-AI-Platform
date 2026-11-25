@@ -67,11 +67,7 @@ services:
       KAI_OPENMETADATA_TOKEN: ${KAI_OPENMETADATA_TOKEN:-}
       KAI_OPENMETADATA_SERVICE: ${KAI_OPENMETADATA_SERVICE:-}
       KAI_OPENMETADATA_CA_CERT: ${KAI_OPENMETADATA_CA_CERT:-}
-      
-      # a key saved only in the Admin Panel is not visible here. Empty key = the tool says it is not configured.
-      KAI_BATCH_MODEL_BASE_URL: ${KAI_BATCH_MODEL_BASE_URL:-https://ollama.com/v1}
-      KAI_BATCH_MODEL: ${KAI_BATCH_MODEL:-gpt-oss:120b}
-      KAI_BATCH_MODEL_API_KEY: ${KAI_BATCH_MODEL_API_KEY:-${OLLAMA_API_KEY:-}}
+      # Bulk labelling (Admin Panel → Integrasi): runs on the local model below, row text never leaves the server.
       KAI_BATCH_ENABLED: ${KAI_BATCH_ENABLED:-false}
       KAI_BATCH_SAMPLE_ROWS: ${KAI_BATCH_SAMPLE_ROWS:-2000}
       KAI_BATCH_JOBS_PER_DAY: ${KAI_BATCH_JOBS_PER_DAY:-10}
@@ -162,13 +158,15 @@ services:
       KAI_OPENMETADATA_TOKEN: ${KAI_OPENMETADATA_TOKEN:-}
       KAI_OPENMETADATA_SERVICE: ${KAI_OPENMETADATA_SERVICE:-}
       KAI_OPENMETADATA_CA_CERT: ${KAI_OPENMETADATA_CA_CERT:-}
-      KAI_BATCH_MODEL_BASE_URL: ${KAI_BATCH_MODEL_BASE_URL:-https://ollama.com/v1}
-      KAI_BATCH_MODEL: ${KAI_BATCH_MODEL:-gpt-oss:120b}
-      KAI_BATCH_MODEL_API_KEY: ${KAI_BATCH_MODEL_API_KEY:-${OLLAMA_API_KEY:-}}
+      # Drafts come from the local model (same server and active model as semantic drafts); nothing leaves the server.
+      KAI_DRAFT_MODEL_URL: ${KAI_DRAFT_MODEL_URL:-http://local-llm:8080/v1}
+      KAI_LOCAL_MODELS_DIR: /models
     volumes:
       - ../services/metadata-worker:/worker:ro
+      - ${KAI_LOCAL_MODELS_PATH:-../data/local-llm}:/models:ro
     networks:
       - tool_egress
+      - embed_private
     logging:
       driver: local
       options:
@@ -179,9 +177,9 @@ services:
   embeddings:
     networks:
       - embed_private
-  # Local CPU chat model for semantic layer drafts (make llm-up). llama.cpp router mode under supervise.sh; models
+  # Local CPU model for semantic drafts, bulk labelling and metadata drafts (make llm-up). llama.cpp router mode under supervise.sh; models
   # are downloaded, activated and deleted from the Admin Panel (the MCP writes the shared volume), so this container
-  # has no internet route: embed_private only, reachable by the MCP and nothing else.
+  # has no internet route: embed_private only, reachable by the MCP and metadata-worker only.
   local-llm:
     profiles: [local-llm]
     image: ghcr.io/ggml-org/llama.cpp:server@sha256:c0a11067c72bb1eb330b8bddbf9869274c195e596bf4fae55fd527102e644b85

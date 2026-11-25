@@ -6,7 +6,7 @@ import { SystemCapabilities } from '@/constants';
 import { openMetadataDatabasesFn, openMetadataFn, saveOpenMetadataFn, testOpenMetadataFn } from '@/server/kaiAccounts';
 import type { DatabaseSummary, OpenMetadataSettings } from '@/server/kaiAccounts';
 import { Notice, inputClass } from './AccountFields';
-const empty: OpenMetadataSettings = { url: '', service: '', ca_cert: '', catalog_enabled: false, databases: [], scan_hours: 24, max_tables: 50 };
+const empty: OpenMetadataSettings = { url: '', service: '', ca_cert: '', catalog_enabled: false, databases: [], scan_hours: 24, max_tables: 50, sync_hours: 24 };
 const sources = { ui: 'Diatur di Admin Panel', env: 'Dari file .env server', none: 'Belum diatur' };
 // OpenMetadata connection and the metadata draft worker, editable here instead of .env.
 export function IntegrationsPanel({ defaultOpen = false }: { defaultOpen?: boolean }) {
@@ -55,6 +55,9 @@ export function IntegrationsPanel({ defaultOpen = false }: { defaultOpen?: boole
       <label className="flex flex-col gap-1 text-sm">URL OpenMetadata<input className={inputClass} value={form.url} disabled={disabled} placeholder="https://openmetadata.perusahaan.co.id" maxLength={2048} onChange={(e) => set('url', e.target.value)} /></label>
       <label className="flex flex-col gap-1 text-sm">Nama service ClickHouse di OpenMetadata<input className={inputClass} value={form.service} disabled={disabled} maxLength={256} onChange={(e) => set('service', e.target.value)} /></label>
       <label className="flex flex-col gap-1 text-sm">Token bot OpenMetadata<input className={inputClass} type="password" autoComplete="new-password" value={token} disabled={disabled} maxLength={8192} placeholder={data.token_set ? 'Tersimpan. Kosongkan untuk mempertahankan' : 'Izin: baca tabel dan buat suggestion'} onChange={(e) => setToken(e.target.value)} /></label>
+      <label className="flex max-w-xs flex-col gap-1 text-sm">Sinkron katalog setiap (jam)
+        <input className={inputClass} type="number" min={1} max={168} value={form.sync_hours} disabled={disabled} onChange={(e) => set('sync_hours', Number(e.target.value))} />
+        <span className="text-xs text-(--cui-color-text-muted)">Katalog dibaca sekaligus lalu disimpan di K-AI; pencarian agent tidak memanggil katalog. Bawaan 24 jam (harian). Sinkron manual: menu Metadata.</span></label>
       <label className="flex flex-col gap-1 text-sm">Sertifikat CA (PEM, opsional, untuk sertifikat internal)<textarea className={inputClass} rows={3} value={form.ca_cert} disabled={disabled} maxLength={65536} placeholder="-----BEGIN CERTIFICATE-----" onChange={(e) => set('ca_cert', e.target.value)} /></label>
       <fieldset className="flex flex-col gap-3 border-t border-(--cui-color-stroke-default) pt-3">
         <legend className="text-sm font-medium">Draf metadata otomatis</legend>
