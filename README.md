@@ -46,10 +46,11 @@ Instalasi pertama di satu VM. Jalankan sebagai user biasa (tanpa `sudo`), dari f
 
 ```sh
 cp -n .env.example .env
-# Isi .env: KAI_MCP_ENABLED=true, CLICKHOUSE_HOST, KAI_LOCAL_METADATA_ENABLED=true, KAI_VERTEX_*, KAI_DOMAIN (untuk HTTPS)
+# Isi .env: KAI_MCP_ENABLED=true, CLICKHOUSE_HOST, KAI_VERTEX_*, KAI_DOMAIN (untuk HTTPS).
+# Biarkan KAI_LOCAL_METADATA_ENABLED=false: warehouse-local-setup yang mengubahnya ke true.
 make setup                  # membuat secret yang masih kosong, .env mode 0600
 make preflight              # cek prasyarat dan konfigurasi
-make warehouse-local-setup  # PostgreSQL kai-metadata + semua migrasi, lalu jalankan MCP (clickhouse-mcp, vertex-proxy, api)
+make warehouse-local-setup  # buat secret + PostgreSQL kai-metadata + semua migrasi, lalu jalankan MCP
 make admin-up               # build dan jalankan api + admin panel
 make documents-up           # RAG dokumen: embeddings bge-m3, pgvector, rag_api
 make llm-up                 # server model AI lokal (tidak mengunduh apa pun)
@@ -78,7 +79,7 @@ Seluruh konfigurasi ada di satu file, `.env`. Lihat `.env.example` untuk daftar 
 | `KAI_GENERAL_AGENT_MODEL`, `KAI_CH_AGENT_MODEL` | Model awal kedua agent. Daftar model di Admin Panel bisa meng-override-nya |
 | `KAI_MCP_ENABLED`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT` | Target ClickHouse (wajib HTTPS) |
 | `CLICKHOUSE_CA_CERT` | CA privat ClickHouse (opsional) |
-| `KAI_LOCAL_METADATA_ENABLED` | PostgreSQL `kai-metadata` lokal (binding, semantic, metadata). Wajib untuk `make warehouse-local-setup` dan `make migrate` |
+| `KAI_LOCAL_METADATA_ENABLED` | PostgreSQL `kai-metadata` lokal (binding, semantic, metadata). Jangan diisi manual: `make warehouse-local-setup` mengubahnya ke `true` bersama password dan DSN. Wajib `true` untuk `make migrate` |
 | `KAI_DOMAIN` | Hostname untuk HTTPS lewat Caddy (443 dan 8443). Kosong = hanya localhost |
 | `KAI_LOCAL_MODELS_PATH`, `KAI_LOCAL_LLM_THREADS`, `KAI_LOCAL_LLM_CONTEXT` | Folder model, thread CPU, dan konteks model AI lokal |
 | `KAI_EMBEDDINGS_HF_REPO`, `KAI_EMBEDDINGS_HF_FILE` | Model embedding (default bge-m3). Tetapkan sekali: menggantinya berarti semua dokumen harus di-embed ulang |
