@@ -52,7 +52,7 @@ function FieldList({ level, fields, open, canManage, busy, onPick }: { level: Le
   return <section className="flex flex-col gap-2" aria-label={`Field ${LEVEL[level].toLowerCase()}`}>
     <div className="flex flex-wrap items-end justify-between gap-2">
       <div><h2 className="text-sm font-medium">Field {LEVEL[level].toLowerCase()} <span className="font-normal text-(--cui-color-text-muted)">({rows.length})</span></h2>
-        <p className="text-xs text-(--cui-color-text-muted)">{level === 'table' ? 'Satu nilai per tabel, mis. deskripsi tabel atau pemilik data.' : 'Satu nilai per kolom, mis. deskripsi kolom, PII, CDE.'}</p></div>
+        <p className="text-xs text-(--cui-color-text-muted)">{level === 'table' ? 'Satu nilai per tabel, misalnya deskripsi tabel atau pemilik data.' : 'Satu nilai per kolom, misalnya deskripsi kolom, PII, CDE.'}</p></div>
       {canManage && <Button type="secondary" label={`Tambah field ${LEVEL[level].toLowerCase()}`} disabled={busy || fields.length >= 30} onClick={() => onPick(NEW[level])} />}
     </div>
     <div className="overflow-auto rounded-md border border-(--cui-color-stroke-default)">
@@ -95,7 +95,7 @@ export function Fields({ canManage }: { canManage: boolean }) {
       setOpen(null);
       setDone(`Field "${cleaned.label}" disimpan. Draf AI berikutnya mengisi field yang masih kosong.`);
     } catch (cause) {
-      setError(errorText(cause, 'Field tidak bisa disimpan.'));
+      setError(errorText(cause, 'Field tidak dapat disimpan.'));
     } finally {
       setBusy(false);
     }
@@ -103,10 +103,10 @@ export function Fields({ canManage }: { canManage: boolean }) {
   const pick = (id: string) => { setError(''); setDone(''); setOpen(id); };
   return <section className="flex flex-col gap-3" aria-label="Templat field metadata">
     <div className="flex flex-wrap items-end justify-between gap-2">
-      <p className="max-w-3xl text-sm text-(--cui-color-text-muted)">Apa yang dicatat K-AI, terpisah untuk tabel dan kolom seperti di katalog tujuan. Kunci dipakai apa adanya di ekspor; bila katalog menambah field, tambahkan di sini, bila menghapus, nonaktifkan. Klik field untuk mengubahnya.</p>
+      <p className="max-w-3xl text-sm text-(--cui-color-text-muted)">Apa yang dicatat K-AI, terpisah untuk tabel dan kolom seperti di katalog tujuan. Kunci digunakan apa adanya di ekspor; bila katalog menambah field, tambahkan di sini, bila menghapus, nonaktifkan. Klik field untuk mengubahnya.</p>
     </div>
     {query.isPending && <p className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
-    {query.isError && <Notice tone="error">{errorText(query.error, 'Templat field tidak bisa dimuat.')}</Notice>}
+    {query.isError && <Notice tone="error">{errorText(query.error, 'Templat field tidak dapat dimuat.')}</Notice>}
     {query.data && !query.data.storage_available && <Notice tone="warning">Penyimpanan pengaturan belum disiapkan di server (jalankan make migrate).</Notice>}
     {done && <Notice tone="success">{done}</Notice>}
     {query.data && <div className={current ? 'grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}>

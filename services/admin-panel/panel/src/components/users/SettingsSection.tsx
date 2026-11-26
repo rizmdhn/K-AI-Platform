@@ -30,7 +30,7 @@ export function SettingsSection({ name, title, description, fields, children }: 
       client.setQueryData(['kaiSettings', name], await saveSettingsSectionFn({ data: { name, values } }));
       setSecret(''); setNotice('Tersimpan. Berlaku dalam 1 menit tanpa restart.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Pengaturan gagal disimpan. Coba lagi.');
+      setError(cause instanceof Error ? cause.message : 'Pengaturan gagal disimpan. Silakan coba lagi.');
     } finally {
       setBusy(false);
     }
@@ -42,10 +42,10 @@ export function SettingsSection({ name, title, description, fields, children }: 
       <Button type="secondary" label={open ? 'Tutup' : 'Atur'} aria-expanded={open} onClick={() => setOpen(!open)} />
     </div>
     {open && <div className="mt-2 text-sm text-(--cui-color-text-muted)">{description}</div>}
-    {query.isError && <div className="mt-2"><Notice tone="error">Pengaturan tidak bisa dibaca.</Notice></div>}
+    {query.isError && <div className="mt-2"><Notice tone="error">Pengaturan tidak dapat dimuat.</Notice></div>}
     {open && data && <form className="mt-3 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void save(); }}>
       {!data.storage_available && <Notice tone="warning">Penyimpanan pengaturan belum disiapkan di server (jalankan make warehouse-local-setup). Sampai itu, nilai dibaca dari .env.</Notice>}
-      {!canManage && <p className="text-sm">Anda hanya bisa melihat. Perubahan butuh izin kelola konfigurasi.</p>}
+      {!canManage && <p className="text-sm">Anda hanya dapat melihat. Perubahan memerlukan izin kelola konfigurasi.</p>}
       <div className="flex flex-wrap gap-3">
         {fields.map((f) => f.type === 'checkbox'
           ? <div key={f.key} className="flex w-full flex-col gap-1"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form[f.key] === true} disabled={disabled} onChange={(e) => setForm({ ...form, [f.key]: e.target.checked })} />{f.label}</label>

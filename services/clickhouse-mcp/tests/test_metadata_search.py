@@ -81,7 +81,7 @@ class MetadataSearchTests(unittest.TestCase):
             result = search("omzet", limit=5)
         top = result["results"][0]
         self.assertEqual((top["table"], top["description"], top["column_meanings"]), ("cuaca", "Omzet toko harian.", {"suhu": "Nilai"}))
-        self.assertIn("OpenMetadata", top["description_source"])
+        self.assertEqual(top["description_source"], "curated by the data team")
         text = json.dumps(result)
         self.assertNotIn("gaji", text.lower())
         self.assertNotIn("rahasia", text)

@@ -125,7 +125,7 @@ def clean(body):
     table = table.strip()
     # The formula must read exactly its own table: an expression smuggling "FROM other" is refused here.
     if _checked_sql(metric_sql(name, definition, table), "Rumus") != [table]:
-        raise SettingsError("Rumus dan filter hanya boleh memakai kolom dari tabelnya sendiri.")
+        raise SettingsError("Rumus dan filter hanya dapat menggunakan kolom dari tabelnya sendiri.")
     return kind, name, [table], definition
 
 
@@ -236,7 +236,7 @@ def bulk_status(body, env=os.environ):
     elif isinstance(query, dict) and all(isinstance(v, str) for v in query.values()):
         where, params = _filters(query)
         if not where:
-            raise SettingsError("Pilih filter dulu; mengubah seluruh semantic layer sekaligus tidak diizinkan.")
+            raise SettingsError("Pilih filter terlebih dahulu; mengubah seluruh semantic layer sekaligus tidak diizinkan.")
     else:
         raise SettingsError("Pilihan tidak valid.")
     with _connect(env) as connection:
@@ -367,7 +367,7 @@ async def definitions_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Semantic layer tidak bisa dibaca atau disimpan."}, status_code=503)
+        return JSONResponse({"message": "Semantic layer tidak dapat dibaca atau disimpan."}, status_code=503)
 
 
 async def bulk_request(request):
@@ -381,7 +381,7 @@ async def bulk_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Semantic layer tidak bisa disimpan."}, status_code=503)
+        return JSONResponse({"message": "Semantic layer tidak dapat disimpan."}, status_code=503)
 
 
 def register_semantic_routes(mcp):

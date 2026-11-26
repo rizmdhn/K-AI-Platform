@@ -52,7 +52,7 @@ function TableDetail({ table, onClose }: { table: SemanticTable; onClose: () => 
       <Button type="secondary" label="Tutup" onClick={onClose} />
     </div>
     {query.isPending && <p className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
-    {query.isError && <Notice tone="error">{errorText(query.error, 'Definisi tabel ini tidak bisa dimuat.')}</Notice>}
+    {query.isError && <Notice tone="error">{errorText(query.error, 'Definisi tabel ini tidak dapat dimuat.')}</Notice>}
     {query.data && !rows.length && <p className="text-sm text-(--cui-color-text-muted)">Belum ada definisi. Buat lewat tab Buat draf AI, atau tambah manual di Semua definisi.</p>}
     <ul className="flex flex-col gap-2">{rows.map(r => <li key={r.definition_id} className="flex flex-col gap-1 rounded-md border border-(--cui-color-stroke-default) p-2">
       <span className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{r.name}</span>
@@ -129,7 +129,7 @@ function Coverage({ databases, current, setDatabase }: { databases: SemanticData
       {ORDER.filter(s => s !== 'rejected' || (data?.counts.rejected ?? 0) > 0).map(s =>
         <Button key={s} type={status === s ? 'primary' : 'secondary'} label={`${TABLE[s].label} (${whole.format(data?.counts[s] ?? 0)})`} onClick={() => pick(s)} />)}
     </div>
-    {query.isError && <Notice tone="error">{errorText(query.error, 'Daftar tabel tidak bisa dimuat.')}</Notice>}
+    {query.isError && <Notice tone="error">{errorText(query.error, 'Daftar tabel tidak dapat dimuat.')}</Notice>}
     <div className={open ? 'grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}>
       <DataTable caption={`Tabel di ${current}`} columns={COLUMNS} rows={data?.tables ?? []} rowKey={r => r.ref} total={data?.total ?? 0}
         page={view.page} size={view.size} loading={query.isFetching} onPage={page => setView(v => ({ ...v, page }))}
@@ -157,7 +157,7 @@ export function Overview({ databases, canManage }: { databases: SemanticDatabase
     </div>
     {databases && databases.length > 0 && <Databases databases={databases} active={canManage ? current : null} onPick={canManage ? setDatabase : undefined} />}
     {canManage && databases && databases.length > 0 && <Coverage key={current} databases={databases} current={current} setDatabase={setDatabase} />}
-    {!canManage && <p className="text-sm text-(--cui-color-text-muted)">Cakupan per tabel hanya tampil untuk admin yang boleh mengubah semantic layer.</p>}
-    {canManage && databases?.length === 0 && <p className="text-sm text-(--cui-color-text-muted)">Akun ClickHouse Anda belum bisa membaca database apa pun.</p>}
+    {!canManage && <p className="text-sm text-(--cui-color-text-muted)">Cakupan per tabel hanya ditampilkan untuk admin dengan izin mengubah semantic layer.</p>}
+    {canManage && databases?.length === 0 && <p className="text-sm text-(--cui-color-text-muted)">Akun ClickHouse Anda belum dapat membaca database apa pun.</p>}
   </div>;
 }

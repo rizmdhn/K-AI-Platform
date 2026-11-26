@@ -242,7 +242,7 @@ async def _checks_store_nothing(self):
     rejected = mock.AsyncMock(side_effect=self.api.ApprovalError(400, 'ClickHouse login or access was rejected.'))
     response, _, _ = await _check(self, 'credentials', {'username': 'x', 'password': 'y'}, verify=rejected)
     self.assertEqual((response.status_code, response.json()), (200, {'ok': False, 'message': 'ClickHouse menolak username atau password.'}))
-    unreachable = mock.AsyncMock(side_effect=self.api.ApprovalError(400, 'Server ClickHouse tidak bisa dihubungi dari server K-AI.'))
+    unreachable = mock.AsyncMock(side_effect=self.api.ApprovalError(400, 'Server ClickHouse tidak dapat dihubungi dari server K-AI.'))
     response, _, _ = await _check(self, 'connection', {}, ping=unreachable)
     self.assertFalse(response.json()['ok'])
     response, _, verify = await _check(self, 'credentials', {'username': 'x', 'password': 'y', 'server': 'evil'})

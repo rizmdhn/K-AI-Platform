@@ -8,7 +8,7 @@ export const STATUS: Record<SemanticStatus, { label: string; state: 'neutral' | 
   draft: { label: 'Draf', state: 'neutral' }, approved: { label: 'Disetujui', state: 'success' }, rejected: { label: 'Ditolak', state: 'danger' },
 };
 export const KIND = { metric: 'Metrik', verified_query: 'Verified query' };
-const SAVED: Record<SemanticStatus, string> = { approved: 'Disetujui. Agent memakainya dalam 1 menit.', rejected: 'Ditolak.', draft: 'Tersimpan sebagai draf.' };
+const SAVED: Record<SemanticStatus, string> = { approved: 'Disetujui. Agent menggunakannya dalam 1 menit.', rejected: 'Ditolak.', draft: 'Tersimpan sebagai draf.' };
 export const SOURCE = { ai: 'Draf AI', manual: 'Manual', catalog: 'Katalog' };
 /** Status as one label: AI drafts and hand-written drafts get their own colour. Dot + label, never colour alone. */
 export type Tone = 'approved' | 'draft_ai' | 'draft_manual' | 'rejected';
@@ -70,7 +70,7 @@ export function Editor({ row, canManage, onDone }: { row: SemanticDefinition | n
       await client.invalidateQueries({ queryKey: ['kaiSemantic'] });
       onDone(message);
     } catch (cause) {
-      setError(errorText(cause, 'Definisi gagal disimpan. Coba lagi.'));
+      setError(errorText(cause, 'Definisi gagal disimpan. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
@@ -110,7 +110,7 @@ export function Editor({ row, canManage, onDone }: { row: SemanticDefinition | n
         <Text label="SQL" value={form.sql} onChange={set('sql')} disabled={disabled} area placeholder="SELECT ... FROM database.tabel ..." help="Satu SELECT read-only dengan nama database.tabel lengkap." />
       </>}
     <Text label="Deskripsi" value={form.description} onChange={set('description')} disabled={disabled} />
-    <Text label="Sinonim (pisahkan dengan koma)" value={synonyms} onChange={setSynonyms} disabled={disabled} placeholder="omzet, revenue" help="Istilah sehari-hari yang dipakai pengguna saat bertanya." />
+    <Text label="Sinonim (pisahkan dengan koma)" value={synonyms} onChange={setSynonyms} disabled={disabled} placeholder="omzet, revenue" help="Istilah sehari-hari yang digunakan pengguna saat bertanya." />
     {error && <Notice tone="error">{error}</Notice>}
     {canManage && <div className="flex flex-wrap gap-2">
       <Button type="primary" label="Simpan dan setujui" disabled={busy} onClick={() => void save('approved')} />

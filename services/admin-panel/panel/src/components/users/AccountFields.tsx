@@ -36,7 +36,7 @@ export function ActivationLink({ invitation, reset = false }: { invitation: Invi
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   return <section className="flex flex-col gap-3" aria-label={name}>
-    <p className="text-sm text-(--cui-color-text-muted)">Bagikan tautan sekali pakai ini secara aman kepada pengguna. Pengguna akan membuat password {reset ? 'baru' : 'sendiri'}.{reset ? ' Password lama tetap berlaku sampai tautan dipakai; setelah itu semua sesi login pengguna dikeluarkan.' : ''}</p>
+    <p className="text-sm text-(--cui-color-text-muted)">Bagikan tautan sekali pakai ini secara aman kepada pengguna. Pengguna akan membuat password {reset ? 'baru' : 'sendiri'}.{reset ? ' Password lama tetap berlaku sampai tautan digunakan; setelah itu semua sesi login pengguna dikeluarkan.' : ''}</p>
     {invitation.email?.sent && <Notice tone="success">Tautan juga dikirim ke {invitation.email.to}.</Notice>}
     {invitation.email && !invitation.email.sent && (invitation.email.configured === false
       ? <Notice tone="info">Email belum diatur (Integrasi → Email keluar). Salin tautan di bawah dan kirimkan ke {invitation.email.to}.</Notice>

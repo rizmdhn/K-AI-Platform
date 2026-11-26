@@ -29,6 +29,7 @@ from starlette.responses import JSONResponse
 
 import integration_settings
 import local_models
+import local_queue
 import semantic
 from binding_credentials import get_managed_credentials
 from integration_settings import SettingsError, _authorized, _body
@@ -90,9 +91,9 @@ SYSTEM = (
 )
 MODEL_MESSAGES = {
     "no_model": "Belum ada model lokal yang aktif. Unduh dan aktifkan model di Integrasi → Model AI lokal.",
-    "loading": "Server model sedang memperbarui daftar modelnya. Coba lagi beberapa detik lagi.",
-    "failed": "Model aktif gagal dimuat server model. Pilih model lain atau periksa RAM server.",
-    "unavailable": "Server model lokal tidak berjalan. Jalankan make llm-up di server.",
+    "loading": "Model sedang disinkronkan. Silakan coba lagi dalam beberapa detik.",
+    "failed": "Model aktif gagal dimuat. Pilih model lain atau periksa kapasitas RAM server.",
+    "unavailable": "Server model lokal belum berjalan. Jalankan make llm-up di server.",
     "not_configured": "Server model lokal belum dikonfigurasi (KAI_DRAFT_MODEL_URL).",
 }
 _job = {}
@@ -215,7 +216,7 @@ async def _run_database(job, entry, overrides, admin):
     entry.update(tables_total=len(tables), tables_existing=len(tables) - len(todo), tables_todo=len(todo),
                  tables_wide=sum(len(t["columns"]) > MAX_COLUMNS for t in todo))
     if not tables:
-        entry.update(status="failed", message="Tidak ada tabel yang bisa dibaca akun ClickHouse ini.")
+        entry.update(status="failed", message="Tidak ada tabel yang dapat dibaca akun ClickHouse ini.")
         return
     for start in range(0, len(todo), GROUP):
         if _cancel.is_set():
@@ -286,6 +287,7 @@ async def _run(job, admin):
                                "librechat_user": admin, "database": ",".join(e["database"] for e in job["queue"])[:256],
                                "outcome": outcome, "rows": job["drafts_saved"],
                                "duration_ms": round((time.monotonic() - started) * 1000)}, separators=(",", ":")))
+        local_queue.finished("semantic", job)
 
 
 def _public(source=None):
@@ -305,6 +307,11 @@ def _public(source=None):
     return job
 
 
+def queue_summary(queued=None):
+    """Shared local-model queue as the draft panels need it: busy, waiting count, and this request's position."""
+    return {"busy": local_queue.busy(), "waiting": len(local_queue._waiting), "queued": queued or None}
+
+
 def starter(body):
     """Display name of the admin who started a job (from the platform session), shown to every admin."""
     name = body.get("started_by_name") if isinstance(body, dict) else None
@@ -317,7 +324,7 @@ def start(databases, admin, name=None):
 
     if _job.get("status") == "running" or metadata_catalog.running():
         raise SettingsError("Job draf lain (semantic atau metadata) sedang memakai model lokal. Tunggu sampai selesai "
-                            "atau hentikan dulu.")
+                            "atau hentikan terlebih dahulu.")
     _cancel.clear()
     _job.clear()
     _job.update(id=uuid.uuid4().hex, status="running", started_by=admin, started_by_name=name, started_at=_now(), finished_at=None,
@@ -356,11 +363,12 @@ async def drafts_request(request):
             status = await model_status()
             if status != "ready":
                 return JSONResponse({"message": MODEL_MESSAGES[status]}, status_code=409)
-            start(databases, admin, starter(body))
+            queued = local_queue.submit("semantic", databases, admin, starter(body))
         elif request.method == "DELETE" and _job.get("status") == "running":
             _cancel.set()
             _job["phase"] = "Menghentikan setelah kelompok tabel ini"
-        return JSONResponse({"job": _public(), "model": {"status": await model_status(), "name": local_models.active()}},
+        return JSONResponse({"job": _public(), "model": {"status": await model_status(), "name": local_models.active()},
+                             "queue": queue_summary(queued if request.method == "POST" else None)},
                             headers={"Cache-Control": "no-store"})
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=409 if _job.get("status") == "running" else 400)
@@ -389,7 +397,7 @@ async def databases_request(request):
                                             "covered": covered.get(r["database"], 0)} for r in rows]},
                             headers={"Cache-Control": "no-store"})
     except Exception:
-        return JSONResponse({"message": "Daftar database tidak bisa dibaca dari ClickHouse."}, status_code=503)
+        return JSONResponse({"message": "Daftar database tidak dapat dibaca dari ClickHouse."}, status_code=503)
 
 
 TABLE_STATUSES = ("none", "draft", "partial", "approved", "rejected")
@@ -460,7 +468,7 @@ async def tables_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Daftar tabel tidak bisa dibaca dari ClickHouse."}, status_code=503)
+        return JSONResponse({"message": "Daftar tabel tidak dapat dibaca dari ClickHouse."}, status_code=503)
 
 
 async def models_request(request):
@@ -481,7 +489,7 @@ async def models_request(request):
                 import metadata_catalog
 
                 if _job.get("status") == "running" or metadata_catalog.running():
-                    raise local_models.ModelError("Job draf sedang berjalan. Hentikan dulu sebelum mengganti model.")
+                    raise local_models.ModelError("Job draf sedang berjalan. Hentikan job terlebih dahulu sebelum mengganti model.")
                 message = await local_models.activate(model)
             elif action == "delete":
                 import metadata_catalog
@@ -491,12 +499,13 @@ async def models_request(request):
     except local_models.ModelError as error:
         return JSONResponse({"message": str(error)}, status_code=409)
     except OSError:
-        return JSONResponse({"message": "Folder model tidak bisa dibaca atau ditulis."}, status_code=503)
+        return JSONResponse({"message": "Folder model tidak dapat dibaca atau ditulis."}, status_code=503)
 
 
 def register_draft_routes(mcp):
     # Before semantic.register_semantic_routes: "/semantic/{definition_id}" would otherwise catch these paths.
     mcp.custom_route("/v1/internal/semantic/drafts", methods=["GET", "POST", "DELETE"])(drafts_request)
+    mcp.custom_route("/v1/internal/semantic/queue", methods=["GET", "DELETE"])(local_queue.queue_request)
     mcp.custom_route("/v1/internal/semantic/databases", methods=["GET"])(databases_request)
     mcp.custom_route("/v1/internal/semantic/tables", methods=["GET"])(tables_request)
     mcp.custom_route("/v1/internal/semantic/models", methods=["GET"])(models_request)

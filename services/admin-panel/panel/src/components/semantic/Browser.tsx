@@ -59,7 +59,7 @@ export function Browser({ mode, canManage, databases }: { mode: 'review' | 'all'
     try {
       const { changed } = await bulkSemanticFn({ data: { status, ...target } });
       const what = label ?? `${whole.format(changed)} definisi`;
-      setNotice({ tone: 'success', text: `${what} ${VERB[status]}.${status === 'approved' ? ' Agent memakainya dalam 1 menit.' : ''}` });
+      setNotice({ tone: 'success', text: `${what} ${VERB[status]}.${status === 'approved' ? ' Agent menggunakannya dalam 1 menit.' : ''}` });
       setSelected(new Set());
       if (label) setOpen(null);
       await client.invalidateQueries({ queryKey: ['kaiSemantic'] });
@@ -108,7 +108,7 @@ export function Browser({ mode, canManage, databases }: { mode: 'review' | 'all'
       {busy && <span aria-live="polite" className="text-(--cui-color-text-muted)">Menyimpan…</span>}
     </div>}
     {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
-    {query.isError && <Notice tone="error">{errorText(query.error, 'Definisi tidak bisa dimuat.')}</Notice>}
+    {query.isError && <Notice tone="error">{errorText(query.error, 'Definisi tidak dapat dimuat.')}</Notice>}
     <div className={open ? 'grid gap-3 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}>
       <DataTable caption={mode === 'review' ? 'Draf menunggu tinjauan' : 'Semua definisi'} columns={COLUMNS} rows={data?.definitions ?? []}
         rowKey={r => r.definition_id} total={data?.total ?? 0} page={view.page} size={view.size} loading={query.isFetching}

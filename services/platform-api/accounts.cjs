@@ -136,7 +136,7 @@ function createAccounts({ mongoose, hasCapability, bcrypt, origin }) {
       )
       .catch(() => {
         indexReady = null;
-        throw new AccountError("Layanan akun sedang tidak tersedia. Coba lagi beberapa saat lagi.", 503);
+        throw new AccountError("Layanan akun sedang tidak tersedia. Silakan coba lagi beberapa saat lagi.", 503);
       }));
   const id = (value) => {
     if (typeof value !== "string" || !/^[a-f0-9]{24}$/.test(value))
@@ -281,7 +281,7 @@ function createAccounts({ mongoose, hasCapability, bcrypt, origin }) {
     );
     if (!result.modifiedCount)
       throw new AccountError(
-        "Tautan aktivasi baru hanya bisa dibuat untuk akun yang belum diaktifkan.",
+        "Tautan aktivasi baru hanya dapat dibuat untuk akun yang belum diaktifkan.",
         409,
       );
     return invitation(req.params.id, a);

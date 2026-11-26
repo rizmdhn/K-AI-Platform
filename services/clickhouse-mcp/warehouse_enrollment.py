@@ -246,11 +246,11 @@ async def ping_clickhouse():
     except (ssl.SSLError, httpx.ConnectError) as error:
         if isinstance(error, ssl.SSLError) or "CERTIFICATE" in str(error).upper():
             raise ApprovalError(400, "Sertifikat TLS server ClickHouse tidak dipercaya. Periksa CLICKHOUSE_CA_CERT untuk CA privat.") from None
-        raise ApprovalError(400, "Server ClickHouse tidak bisa dihubungi dari server K-AI. Periksa host, port, dan izin jaringan keluar (IP allowlist ClickHouse).") from None
+        raise ApprovalError(400, "Server ClickHouse tidak dapat dihubungi dari server K-AI. Periksa host, port, dan izin jaringan keluar (IP allowlist ClickHouse).") from None
     except (TimeoutError, httpx.TimeoutException):
         raise ApprovalError(400, "Koneksi ke server ClickHouse habis waktu. Biasanya IP server K-AI belum di-allowlist di ClickHouse.") from None
     except Exception:
-        raise ApprovalError(400, "Server ClickHouse tidak bisa dihubungi dari server K-AI.") from None
+        raise ApprovalError(400, "Server ClickHouse tidak dapat dihubungi dari server K-AI.") from None
     if response.status_code != 200:
         raise ApprovalError(400, f"Server ClickHouse menjawab HTTP {response.status_code}. Periksa alamat dan port HTTPS ClickHouse.")
 

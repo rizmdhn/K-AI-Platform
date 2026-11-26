@@ -22,7 +22,7 @@ async function call<T>(url: string, capability: string, method = 'GET', body?: u
   return response.json() as Promise<T>;
 }
 export const provisionUserFn = createServerFn({ method: 'POST' })
-  .inputValidator(z.object({ name: z.string().trim().min(1).max(200), email: z.string().email().max(254), role: z.enum(['USER','ADMIN']), warehouse }).strict())
+  .inputValidator(z.object({ name: z.string().trim().min(1).max(200), email: z.string().email().max(254), role: z.enum(['USER', 'ADMIN']), warehouse }).strict())
   .handler(async ({ data }): Promise<Invitation & { account: AccountSetup }> => call('/api/admin/users', SystemCapabilities.MANAGE_USERS, 'POST', data));
 export const accountSetupFn = createServerFn({ method: 'GET' }).inputValidator(z.object({ id }).strict())
   .handler(async ({ data }): Promise<AccountSetup> => call(`/api/admin/users/${data.id}/kai-account`, SystemCapabilities.READ_USERS));
@@ -62,7 +62,7 @@ export const revokeWarehouseFn = createServerFn({ method: 'POST' }).inputValidat
 
 export interface WarehouseReadiness {
   version: 2; scope: 'local_configuration_only'; database_verified: false; cloud_verified: false;
-  checks: Record<'binding_dsn'|'enrollment_dsn'|'distinct_runtime_users'|'keyring'|'warehouse_target', {ok:boolean;code:string}>;
+  checks: Record<'binding_dsn' | 'enrollment_dsn' | 'distinct_runtime_users' | 'keyring' | 'warehouse_target', { ok: boolean; code: string }>;
 }
 export const warehouseReadinessFn = createServerFn({ method: 'GET' }).inputValidator(z.object({ id }).strict())
   .handler(async ({ data }): Promise<WarehouseReadiness> => call(`/api/admin/users/${data.id}/kai-warehouse/readiness`, SystemCapabilities.READ_USERS));
@@ -227,7 +227,8 @@ export interface SemanticJob {
   tables_total: number; tables_done: number; drafts_saved: number; drafts_skipped: number; issues: { item: string; reason: string }[];
   seconds_per_table: number | null; eta_seconds: number | null; message: string | null; model: string;
 }
-export interface SemanticDraftState { job: SemanticJob | null; model: { status: DraftModelStatus; name: string } }
+export interface DraftQueueSummary { busy: boolean; waiting: number; queued: number | null }
+export interface SemanticDraftState { job: SemanticJob | null; model: { status: DraftModelStatus; name: string }; queue?: DraftQueueSummary }
 export interface SemanticDatabase { name: string; tables: number; covered: number }
 export const semanticDraftsFn = createServerFn({ method: 'GET' })
   .handler(async (): Promise<SemanticDraftState> => call('/api/admin/users/kai-semantic/drafts', SystemCapabilities.READ_CONFIGS));
@@ -237,6 +238,20 @@ export const stopSemanticDraftsFn = createServerFn({ method: 'POST' })
   .handler(async (): Promise<SemanticDraftState> => call('/api/admin/users/kai-semantic/drafts', SystemCapabilities.MANAGE_CONFIGS, 'DELETE', {}));
 export const semanticDatabasesFn = createServerFn({ method: 'GET' })
   .handler(async (): Promise<{ databases: SemanticDatabase[] }> => call('/api/admin/users/kai-semantic/databases', SystemCapabilities.MANAGE_CONFIGS));
+
+// One queue for the local model: semantic and metadata draft jobs run one at a time; the rest wait in order.
+export type LocalJobKind = 'semantic' | 'metadata';
+export interface LocalQueueJob { id: string | null; kind: LocalJobKind; label: string; databases: string[]; started_by_name: string | null }
+export interface LocalQueueRunning extends LocalQueueJob { started_at: string | null; tables_done: number; tables_total: number; eta_seconds: number | null }
+export interface LocalQueueWaiting extends LocalQueueJob { id: string; queued_at: string }
+export interface LocalQueueRecent extends LocalQueueJob {
+  status: 'done' | 'failed' | 'cancelled'; started_at: string | null; finished_at: string | null; drafts_saved: number; message: string | null;
+}
+export interface LocalQueueState { running: LocalQueueRunning | null; waiting: LocalQueueWaiting[]; recent: LocalQueueRecent[] }
+export const localQueueFn = createServerFn({ method: 'GET' })
+  .handler(async (): Promise<LocalQueueState> => call('/api/admin/users/kai-local-queue', SystemCapabilities.READ_CONFIGS));
+export const cancelLocalQueueFn = createServerFn({ method: 'POST' }).inputValidator(z.object({ id: z.string().regex(/^[0-9a-f]{32}$/) }).strict())
+  .handler(async ({ data }): Promise<LocalQueueState> => call(`/api/admin/users/kai-local-queue/${data.id}`, SystemCapabilities.MANAGE_CONFIGS, 'DELETE', {}));
 
 // Local model manager: curated catalog, checksum-verified downloads (pause/resume), activate, delete.
 export interface LocalModel {

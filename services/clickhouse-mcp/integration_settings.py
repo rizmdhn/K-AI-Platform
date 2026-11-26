@@ -135,7 +135,7 @@ def clean(body, current):
     token = text("token", 8192) or current.get(SECRET, "")
     databases = body.get("databases") if isinstance(body.get("databases"), list) else []
     if len(databases) > 100 or not all(isinstance(d, str) and DATABASE.fullmatch(d) for d in databases):
-        raise SettingsError("Daftar database hanya boleh berisi nama database (huruf, angka, _ . -).")
+        raise SettingsError("Daftar database hanya dapat berisi nama database (huruf, angka, _ . -).")
     enabled = body.get("catalog_enabled") is True
     if url:
         if not service:
@@ -147,11 +147,11 @@ def clean(body, current):
         try:
             openmetadata.OpenMetadata(url, token, ca or None)
         except ValueError:
-            raise SettingsError("URL harus alamat dasar OpenMetadata, mis. https://openmetadata.perusahaan.co.id") from None
+            raise SettingsError("URL harus alamat dasar OpenMetadata, misalnya https://openmetadata.perusahaan.co.id") from None
         except Exception:
-            raise SettingsError("Sertifikat CA tidak bisa dibaca.") from None
+            raise SettingsError("Sertifikat CA tidak dapat dibaca.") from None
     elif enabled:
-        raise SettingsError("Draf metadata butuh koneksi OpenMetadata. Isi URL terlebih dahulu.")
+        raise SettingsError("Draf metadata memerlukan koneksi OpenMetadata. Isi URL terlebih dahulu.")
     return {
         "KAI_OPENMETADATA_URL": url, "KAI_OPENMETADATA_SERVICE": service, "KAI_OPENMETADATA_CA_CERT": ca,
         SECRET: token if url else "", "KAI_CATALOG_ENABLED": "true" if enabled else "false",
@@ -278,11 +278,11 @@ def clean_smtp(body, current):
     password = text("password", 1024) or current.get("KAI_SMTP_PASSWORD", "")
     if host:
         if not HOST.fullmatch(host):
-            raise SettingsError("Host SMTP hanya nama server, mis. smtp.perusahaan.co.id (tanpa https:// atau port).")
+            raise SettingsError("Host SMTP hanya nama server, misalnya smtp.perusahaan.co.id (tanpa https:// atau port).")
         if security not in SMTP_SECURITY:
             raise SettingsError("Pilih keamanan koneksi: starttls, ssl, atau none.")
         if not EMAIL.fullmatch(sender):
-            raise SettingsError("Isi alamat pengirim yang valid, mis. no-reply@perusahaan.co.id.")
+            raise SettingsError("Isi alamat pengirim yang valid, misalnya no-reply@perusahaan.co.id.")
         if user and not password:
             raise SettingsError("Isi password SMTP untuk username tersebut.")
     port = _int(body.get("port", 465 if security == "ssl" else 587), 1, 65535, "Port SMTP")
@@ -332,7 +332,7 @@ def send_mail(settings, to, subject, text, timeout=15):
     except ssl.SSLError:
         raise SettingsError("Koneksi aman gagal. Periksa pilihan keamanan (starttls untuk port 587, ssl untuk 465).") from None
     except (OSError, smtplib.SMTPException):
-        raise SettingsError("Server SMTP tidak bisa dihubungi. Periksa host, port, dan izin jaringan keluar server.") from None
+        raise SettingsError("Server SMTP tidak dapat dihubungi. Periksa host, port, dan izin jaringan keluar server.") from None
 
 
 # form field -> (env key, label, max); prices in USD per 1M tokens, rate in IDR per USD. Empty = not set.
@@ -352,7 +352,7 @@ def _price(value, label, high):
     try:
         number = float(text)
     except ValueError:
-        raise SettingsError(f"{label} harus angka, mis. 0.30.") from None
+        raise SettingsError(f"{label} harus angka, misalnya 0.30.") from None
     if not 0 <= number <= high or number != number:
         raise SettingsError(f"{label} harus antara 0 dan {high}.")
     return f"{number:g}"
@@ -422,7 +422,7 @@ async def settings_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Pengaturan integrasi tidak bisa dibaca atau disimpan."}, status_code=503)
+        return JSONResponse({"message": "Pengaturan integrasi tidak dapat dibaca atau disimpan."}, status_code=503)
 
 
 async def test_request(request):
@@ -441,7 +441,7 @@ async def test_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Uji koneksi tidak bisa dijalankan."}, status_code=503)
+        return JSONResponse({"message": "Uji koneksi tidak dapat dijalankan."}, status_code=503)
 
 
 async def databases_request(request):
@@ -453,7 +453,7 @@ async def databases_request(request):
         tables = await asyncio.to_thread(lambda: list(configured[0].tables(configured[1]))) if configured else []
         return JSONResponse({"databases": openmetadata.database_summary(tables)}, headers={"Cache-Control": "no-store"})
     except Exception:
-        return JSONResponse({"message": "Daftar database dari OpenMetadata tidak bisa dibaca."}, status_code=503)
+        return JSONResponse({"message": "Daftar database dari OpenMetadata tidak dapat dibaca."}, status_code=503)
 
 
 async def mail_request(request):
@@ -478,7 +478,7 @@ async def mail_request(request):
     except SettingsError as error:
         return JSONResponse({"message": str(error)}, status_code=400)
     except Exception:
-        return JSONResponse({"message": "Email tidak bisa dikirim."}, status_code=503)
+        return JSONResponse({"message": "Email tidak dapat dikirim."}, status_code=503)
 
 
 def register_integration_routes(mcp):

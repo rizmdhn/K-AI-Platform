@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { AccessDenied, PermissionsUnavailable } from '@/components/shared';
 import { IntegrationsPanel } from '@/components/users/IntegrationsPanel';
 import { LocalModels } from '@/components/semantic/LocalModels';
+import { LocalQueue } from '@/components/semantic/LocalQueue';
 import { SettingsSection } from '@/components/users/SettingsSection';
 import { SmtpTest } from '@/components/users/SmtpTest';
 import { SystemCapabilities } from '@/constants';
@@ -16,10 +17,11 @@ function IntegrationsRoute() {
     <h1 className="text-xl font-medium">Integrasi</h1>
     <IntegrationsPanel />
     <LocalModels canManage={hasCapability(SystemCapabilities.MANAGE_CONFIGS)} />
+    <LocalQueue canManage={hasCapability(SystemCapabilities.MANAGE_CONFIGS)} />
     <SettingsSection name="batch_model" title="Pelabelan baris massal"
       description={<div className="flex flex-col gap-2">
-        <p>Pengguna dapat meminta asisten mengelompokkan ribuan baris dari ClickHouse, mis. &ldquo;kelompokkan keluhan pelanggan bulan ini menurut sentimen&rdquo;. Hasilnya bisa diunduh sebagai CSV.</p>
-        <p>Pelabelan dikerjakan oleh <b>model lokal</b> yang aktif di menu Semantic layer, sama dengan draf semantic dan draf metadata OpenMetadata. Teks baris tidak dikirim ke luar server. Model lokal berjalan di CPU, jadi ribuan baris bisa memakan waktu puluhan menit, dan satu tugas berjalan bergantian dengan tugas model lokal lain.</p>
+        <p>Pengguna dapat meminta asisten mengelompokkan ribuan baris dari ClickHouse, misalnya &ldquo;kelompokkan keluhan pelanggan bulan ini berdasarkan sentimen&rdquo;. Hasilnya dapat diunduh sebagai CSV.</p>
+        <p>Pelabelan dikerjakan oleh <b>model AI lokal</b> yang aktif di atas, sehingga teks baris tidak dikirim keluar server. Karena model berjalan di CPU, ribuan baris dapat memerlukan waktu puluhan menit. Pelabelan dari chat tidak masuk antrean draf agar pengguna tidak menunggu job draf yang panjang.</p>
       </div>}
       fields={[
         { key: 'enabled', label: 'Izinkan pengguna menjalankan pelabelan baris massal', type: 'checkbox' },
@@ -29,14 +31,14 @@ function IntegrationsRoute() {
     <SettingsSection name="smtp" title="Email keluar (SMTP)"
       description={<div className="flex flex-col gap-2">
         <p>Dipakai untuk mengirim tautan aktivasi akun dan reset password langsung ke email pengguna. Selama belum diatur, admin menyalin tautan dari detail pengguna dan mengirimkannya sendiri.</p>
-        <p>Isi dengan server email perusahaan (mis. Microsoft 365, Google Workspace, atau relay internal). Alamat email pengguna akan dikirim ke server ini.</p>
+        <p>Isi dengan server email perusahaan (misalnya Microsoft 365, Google Workspace, atau relay internal). Alamat email pengguna akan dikirim ke server ini.</p>
       </div>}
       fields={[
         { key: 'host', label: 'Host SMTP', type: 'text', placeholder: 'smtp.office365.com', help: 'Kosongkan untuk mematikan pengiriman email.' },
         { key: 'security', label: 'Keamanan koneksi', type: 'select', options: [{ value: 'starttls', label: 'STARTTLS (biasanya port 587)' }, { value: 'ssl', label: 'SSL/TLS (biasanya port 465)' }, { value: 'none', label: 'Tanpa enkripsi (hanya relay internal)' }] },
         { key: 'port', label: 'Port', type: 'number', min: 1, max: 65535 },
-        { key: 'username', label: 'Username', type: 'text', placeholder: 'no-reply@perusahaan.co.id', help: 'Kosongkan bila relay tidak butuh login.' },
-        { key: 'password', label: 'Password', type: 'secret', placeholder: 'Disimpan terenkripsi', help: 'Tidak ditampilkan lagi setelah disimpan. Untuk Microsoft 365/Google, pakai app password.' },
+        { key: 'username', label: 'Username', type: 'text', placeholder: 'no-reply@perusahaan.co.id', help: 'Kosongkan apabila relay tidak memerlukan login.' },
+        { key: 'password', label: 'Password', type: 'secret', placeholder: 'Disimpan terenkripsi', help: 'Tidak ditampilkan lagi setelah disimpan. Untuk Microsoft 365/Google, gunakan app password.' },
         { key: 'from', label: 'Alamat pengirim', type: 'text', placeholder: 'no-reply@perusahaan.co.id' },
         { key: 'from_name', label: 'Nama pengirim', type: 'text', placeholder: 'K-AI' },
       ]}>

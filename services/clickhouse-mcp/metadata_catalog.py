@@ -26,6 +26,7 @@ from starlette.responses import JSONResponse
 
 import integration_settings
 import local_models
+import local_queue
 import openmetadata
 import semantic
 import semantic_drafts as drafts
@@ -366,7 +367,7 @@ async def _run_database(job, entry, overrides):
     entry.update(tables_total=len(tables), tables_existing=len(tables) - len(todo), tables_todo=len(todo),
                  tables_wide=sum(len(t["columns"]) > MAX_COLUMNS for t, _, _ in todo))
     if not tables:
-        entry.update(status="failed", message="Tidak ada tabel yang bisa dibaca akun ClickHouse ini.")
+        entry.update(status="failed", message="Tidak ada tabel yang dapat dibaca akun ClickHouse ini.")
         return
     for table, asset, wanted in todo:
         if _cancel.is_set():
@@ -427,6 +428,7 @@ async def _run(job, admin):
                                "outcome": {"done": "ok", "cancelled": "cancelled"}.get(job["status"], "error"),
                                "rows": job["drafts_saved"], "duration_ms": round((time.monotonic() - started) * 1000)},
                               separators=(",", ":")))
+        local_queue.finished("metadata", job)
 
 
 def running():
@@ -436,7 +438,7 @@ def running():
 def start(databases, admin, name=None):
     if running() or drafts._job.get("status") == "running":
         raise SettingsError("Job draf lain (metadata atau semantic) sedang memakai model lokal. Tunggu sampai selesai "
-                            "atau hentikan dulu.")
+                            "atau hentikan terlebih dahulu.")
     _cancel.clear()
     _job.clear()
     _job.update(id=uuid.uuid4().hex, status="running", started_by=admin, started_by_name=name, started_at=drafts._now(), finished_at=None,
@@ -599,11 +601,12 @@ async def drafts_request(request):
             status = await drafts.model_status()
             if status != "ready":
                 return _json({"message": drafts.MODEL_MESSAGES[status]}, 409)
-            start(databases, admin, drafts.starter(body))
+            queued = local_queue.submit("metadata", databases, admin, drafts.starter(body))
         elif request.method == "DELETE" and running():
             _cancel.set()
             _job["phase"] = "Menghentikan setelah tabel ini"
-        return _json({"job": _job_public(), "model": {"status": await drafts.model_status(), "name": local_models.active()}})
+        return _json({"job": _job_public(), "model": {"status": await drafts.model_status(), "name": local_models.active()},
+                      "queue": drafts.queue_summary(queued if request.method == "POST" else None)})
     except SettingsError as error:
         return _json({"message": str(error)}, 409 if running() else 400)
 
@@ -633,7 +636,7 @@ async def databases_request(request):
     except SettingsError as error:
         return _json({"message": str(error)}, 400)
     except Exception:
-        return _json({"message": "Daftar database tidak bisa dibaca dari ClickHouse."}, 503)
+        return _json({"message": "Daftar database tidak dapat dibaca dari ClickHouse."}, 503)
 
 
 async def tables_request(request):
@@ -650,7 +653,7 @@ async def tables_request(request):
     except SettingsError as error:
         return _json({"message": str(error)}, 400)
     except Exception:
-        return _json({"message": "Daftar tabel tidak bisa dibaca dari ClickHouse."}, 503)
+        return _json({"message": "Daftar tabel tidak dapat dibaca dari ClickHouse."}, 503)
 
 
 def _detail(table, asset, fields):
@@ -698,7 +701,7 @@ async def table_request(request):
         database, name = ref.split(".", 1)
         table = next((t for t in await _tables(admin, database, fresh=request.method == "PUT") if t["name"] == name), None)
         if not table:
-            raise SettingsError("Tabel tidak ditemukan atau tidak bisa dibaca akun ClickHouse Anda.")
+            raise SettingsError("Tabel tidak ditemukan atau tidak dapat dibaca akun ClickHouse Anda.")
         fields = active_fields()
         asset = (await asyncio.to_thread(_assets, None, ref)).get(ref)
         if request.method == "PUT":
@@ -723,7 +726,7 @@ async def table_request(request):
         return _json({"message": "Isian tidak valid."}, 400)
     except Exception:
         logging.getLogger(__name__).exception("metadata table request failed")
-        return _json({"message": "Metadata tabel tidak bisa dibaca atau disimpan."}, 503)
+        return _json({"message": "Metadata tabel tidak dapat dibaca atau disimpan."}, 503)
 
 
 async def export_request(request):
@@ -735,7 +738,7 @@ async def export_request(request):
     try:
         return _json(await asyncio.to_thread(export, database))
     except Exception:
-        return _json({"message": "Metadata tidak bisa dibaca."}, 503)
+        return _json({"message": "Metadata tidak dapat dibaca."}, 503)
 
 
 # The template is one more Admin Panel settings section (kai.integration_settings, migration 014).
@@ -773,7 +776,7 @@ async def findings_request(request):
         return _json({"message": str(error)}, 400)
     except Exception:
         logging.getLogger(__name__).exception("metadata findings failed")
-        return _json({"message": "Temuan tidak bisa dihitung. Coba lagi."}, 503)
+        return _json({"message": "Temuan tidak dapat dihitung. Silakan coba lagi."}, 503)
 
 
 async def catalog_request(request):

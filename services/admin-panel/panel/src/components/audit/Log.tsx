@@ -16,13 +16,13 @@ const GREY = 'border-zinc-400/40 bg-zinc-400/10 text-zinc-600 dark:text-zinc-400
 export const OUTCOME: Record<AuditOutcome, { label: string; pill: string; hint: string }> = {
   ok: { label: 'Berhasil', pill: GREEN, hint: 'Query atau pencarian selesai.' },
   access_denied: { label: 'Ditolak ClickHouse', pill: RED, hint: 'Akun ClickHouse pengguna tidak punya grant untuk tabel atau kolom itu.' },
-  unsafe_sql: { label: 'Ditolak pemeriksa SQL', pill: AMBER, hint: 'Pemeriksa SQL kAI menolak sebelum sampai ke ClickHouse, mis. perintah ubah/hapus. Agent biasanya memperbaiki sendiri.' },
+  unsafe_sql: { label: 'Ditolak pemeriksa SQL', pill: AMBER, hint: 'Pemeriksa SQL kAI menolak sebelum sampai ke ClickHouse, misalnya perintah ubah/hapus. Agent biasanya memperbaiki sendiri.' },
   login_rejected: { label: 'Login ditolak', pill: RED, hint: 'ClickHouse menolak username/password tersimpan. Ganti password di detail user.' },
-  auth_failed: { label: 'Sesi tidak valid', pill: RED, hint: 'Sesi platform pengguna tidak bisa diverifikasi.' },
+  auth_failed: { label: 'Sesi tidak valid', pill: RED, hint: 'Sesi platform pengguna tidak dapat diverifikasi.' },
   no_credentials: { label: 'Belum ada kredensial', pill: AMBER, hint: 'Pengguna belum punya akses data ClickHouse.' },
   query_limit: { label: 'Melebihi batas', pill: AMBER, hint: 'Query melewati batas waktu atau ukuran di Integrasi → Batas query dan log.' },
-  error: { label: 'Error', pill: RED, hint: 'Kegagalan lain, mis. SQL keliru atau layanan tidak tersedia.' },
-  cancelled: { label: 'Dibatalkan', pill: GREY, hint: 'Dihentikan sebelum selesai, mis. pengguna menekan stop.' },
+  error: { label: 'Error', pill: RED, hint: 'Kegagalan lain, misalnya SQL keliru atau layanan tidak tersedia.' },
+  cancelled: { label: 'Dibatalkan', pill: GREY, hint: 'Dihentikan sebelum selesai, misalnya pengguna menekan stop.' },
 };
 const OUTCOMES = Object.keys(OUTCOME) as AuditOutcome[];
 const TILES: { label: string; outcome?: AuditOutcome; pick: (c: Partial<Record<AuditOutcome, number>>, total: number) => number }[] = [
@@ -68,7 +68,7 @@ export function AuditLogPage({ filter, onFilter }: { filter: AuditFilter; onFilt
   return <div className="flex flex-col gap-4 p-4 md:p-6">
     <header className="flex flex-col gap-1">
       <h1 className="text-xl font-medium">Log akses data</h1>
-      <p className="max-w-3xl text-sm text-(--cui-color-text-muted)">Setiap kali K-AI Analis Data mencari tabel atau menjalankan query ClickHouse atas nama pengguna, kejadiannya dicatat di sini: siapa, kapan, akun ClickHouse yang dipakai, dan hasilnya. Teks SQL dan isi hasil query tidak disimpan.</p>
+      <p className="max-w-3xl text-sm text-(--cui-color-text-muted)">Setiap kali K-AI Analis Data mencari tabel atau menjalankan query ClickHouse atas nama pengguna, kejadiannya dicatat di sini: siapa, kapan, akun ClickHouse yang digunakan, dan hasilnya. Teks SQL dan isi hasil query tidak disimpan.</p>
     </header>
     <div className="flex flex-wrap items-end gap-2">
       <label className="flex flex-col gap-1 text-sm">Periode
@@ -116,7 +116,7 @@ export function AuditLogPage({ filter, onFilter }: { filter: AuditFilter; onFilt
         <span className="text-(--cui-color-text-muted)">Halaman {whole.format(page)} dari ±{whole.format(Math.max(1, Math.ceil(data.total / 100)))}</span>
         <Button type="secondary" label="Berikutnya" disabled={!data.next_cursor || query.isFetching} onClick={() => data.next_cursor && setPages({ key, stack: [...stack, data.next_cursor] })} />
       </nav>}
-      <p className="text-xs text-(--cui-color-text-muted)">Sumber: log audit layanan akses data, disimpan sesuai Integrasi → Batas query dan log. ID dipakai untuk menelusuri kejadian di server.</p>
+      <p className="text-xs text-(--cui-color-text-muted)">Sumber: log audit layanan akses data, disimpan sesuai Integrasi → Batas query dan log. ID digunakan untuk menelusuri kejadian di server.</p>
     </div>}
   </div>;
 }

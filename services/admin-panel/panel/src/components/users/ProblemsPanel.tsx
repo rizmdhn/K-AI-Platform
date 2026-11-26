@@ -16,20 +16,20 @@ function accountText(issue: Issue): [string, string] {
     case 'agent_without_binding': return ['Punya akses K-AI Analis Data, tetapi kredensial ClickHouse belum aktif.', 'Detail user → Akses data ClickHouse: isi kredensial, atau matikan akses chatbot.'];
     case 'ch_login_rejected': return [`ClickHouse menolak login tersimpan sejak ${time(issue.at)}. Password mungkin sudah berubah.`, 'Detail user → Akses data ClickHouse → Ganti password.'];
     case 'many_denials': return [`ClickHouse menolak ${issue.count} query dalam 24 jam karena hak akses.`, 'Lihat tabel/kolom yang diminta di log, lalu tambah grant ClickHouse bila memang perlu.'];
-    case 'many_blocked': return [`Pemeriksa SQL kAI menolak ${issue.count} query dalam 24 jam (mis. perintah ubah/hapus).`, 'Biasanya agent memperbaiki sendiri. Bila terus terjadi, cek pertanyaan pengguna di log.'];
+    case 'many_blocked': return [`Pemeriksa SQL kAI menolak ${issue.count} query dalam 24 jam (misalnya perintah ubah/hapus).`, 'Biasanya agent memperbaiki sendiri. Bila terus terjadi, cek pertanyaan pengguna di log.'];
     case 'cleanup_pending': return [`Akun nonaktif, tetapi pencabutan belum tuntas${issue.parts?.length ? `: ${issue.parts.map(part => parts[part]).join(', ')}` : ''}.`, 'Detail user → bagian Akun → klik Ulangi pembersihan akses.'];
     default: return [issue.code, ''];
   }
 }
 function systemText(issue: SystemIssue) {
   switch (issue.code) {
-    case 'mcp_unreachable': return 'Layanan akses data (MCP) tidak bisa dihubungi.';
-    case 'audit_unavailable': return 'Log audit tidak terbaca, jadi status login dan penolakan tidak diketahui.';
-    case 'metadata_db_unavailable': return 'Database metadata (PostgreSQL) tidak bisa dibaca, jadi status kredensial tidak diketahui.';
+    case 'mcp_unreachable': return 'Layanan akses data (MCP) tidak dapat dihubungi.';
+    case 'audit_unavailable': return 'Log audit tidak dapat dibaca sehingga status login dan penolakan tidak diketahui.';
+    case 'metadata_db_unavailable': return 'Database metadata (PostgreSQL) tidak dapat diakses sehingga status kredensial tidak diketahui.';
     case 'config_missing': return `Konfigurasi belum siap: ${checks[issue.check ?? ''] ?? issue.check}.`;
     case 'high_error_rate': return `Banyak kegagalan: ${issue.errors} dari ${issue.calls} panggilan data dalam 24 jam.`;
     case 'agent_shared_broadly': return 'K-AI Analis Data dibagikan ke grup, role, atau publik. Bagikan hanya per pengguna.';
-    case 'agent_unavailable': return 'Konfigurasi K-AI Analis Data tidak valid atau tidak bisa dibaca.';
+    case 'agent_unavailable': return 'Konfigurasi K-AI Analis Data tidak valid atau tidak dapat diakses.';
     default: return issue.code;
   }
 }

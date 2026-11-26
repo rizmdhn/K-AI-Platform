@@ -10,19 +10,19 @@ const gb = (bytes: number) => `${(bytes / 1e9).toLocaleString('id-ID', { maximum
 const percent = (part: number, whole: number) => `${Math.floor((part / Math.max(whole, 1)) * 100)}%`;
 function eta(seconds: number | null) {
   if (seconds == null) return '';
-  if (seconds < 90) return ', sisa kurang dari 2 menit';
-  return `, sisa ±${Math.round(seconds / 60)} menit`;
+  if (seconds < 90) return ', estimasi kurang dari 2 menit';
+  return `, estimasi ±${Math.round(seconds / 60)} menit`;
 }
 /** One-line status of a model; loading progress comes from llama.cpp's own report. */
 function status(model: LocalModel, download: LocalModelDownload | null): { text: string; state: 'success' | 'neutral' | 'danger' } {
   if (download?.model === model.id && download.status === 'running') return { text: `Mengunduh ${percent(download.bytes, download.total)}`, state: 'neutral' };
   if (!model.installed) return model.partial_bytes ? { text: `Terunduh sebagian ${percent(model.partial_bytes, model.size)}`, state: 'neutral' } : { text: 'Belum diunduh', state: 'neutral' };
   if (!model.active) return { text: 'Terpasang', state: 'neutral' };
-  if (model.router_status === 'loaded') return { text: 'Aktif, siap', state: 'success' };
-  if (model.router_status === 'loading') return { text: `Aktif, dimuat ${model.load_progress != null ? percent(model.load_progress, 1) : ''}`, state: 'neutral' };
-  if (model.router_status === 'failed') return { text: 'Aktif, gagal dimuat', state: 'danger' };
-  if (model.router_status == null) return { text: 'Aktif, server memperbarui daftar', state: 'neutral' };
-  return { text: 'Aktif, dimuat saat dipakai', state: 'success' };
+  if (model.router_status === 'loaded') return { text: 'Aktif', state: 'success' };
+  if (model.router_status === 'loading') return { text: `Memuat ${model.load_progress != null ? percent(model.load_progress, 1) : ''}`.trim(), state: 'neutral' };
+  if (model.router_status === 'failed') return { text: 'Gagal dimuat', state: 'danger' };
+  if (model.router_status == null) return { text: 'Menyinkronkan', state: 'neutral' };
+  return { text: 'Siaga', state: 'success' };
 }
 function DownloadBox({ download, canManage, busy, onPause }: { download: LocalModelDownload; canManage: boolean; busy: boolean; onPause: () => void }) {
   if (download.status === 'done') return <Notice tone="success">{download.label}: {download.message}</Notice>;
@@ -46,14 +46,14 @@ function Row({ model, data, canManage, busy, act }: { model: LocalModel; data: L
   const room = data.disk ? data.disk.free - SPARE >= model.size - model.partial_bytes : true;
   const remove = () => {
     const size = model.installed ? model.size : model.partial_bytes;
-    if (window.confirm(`Hapus ${model.label}? File ${gb(size)} dihapus dari server${model.active ? ' dan model aktif dilepas' : ''}.`)) act('delete', model.id);
+    if (window.confirm(`Hapus ${model.label}? File berukuran ${gb(size)} akan dihapus dari server${model.active ? ' dan model tidak lagi aktif' : ''}.`)) act('delete', model.id);
   };
   return <li className="flex flex-col gap-2 rounded-md border border-(--cui-color-stroke-default) p-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2 font-medium">{model.label}<Badge text={badge.text} state={badge.state} />{model.source === 'manual' && <Badge text="Manual" state="neutral" />}</span>
-        <span className="text-xs text-(--cui-color-text-muted)">{gb(model.size)}{model.ram_gb ? `, butuh RAM ±${model.ram_gb} GB` : ''}. {model.note}</span>
-        {!model.installed && !room && <span className="text-xs text-(--cui-color-text-danger)">Ruang disk tidak cukup: butuh {gb(model.size - model.partial_bytes + SPARE)} kosong.</span>}
+        <span className="text-xs text-(--cui-color-text-muted)">{gb(model.size)}{model.ram_gb ? `, RAM minimal ±${model.ram_gb} GB` : ''}. {model.note}</span>
+        {!model.installed && !room && <span className="text-xs text-(--cui-color-text-danger)">Ruang disk tidak mencukupi. Dibutuhkan {gb(model.size - model.partial_bytes + SPARE)} ruang kosong.</span>}
       </div>
       {canManage && <div className="flex flex-wrap gap-2">
         {!model.installed && model.source === 'catalog' && <Button type={model.partial_bytes ? 'primary' : 'secondary'} label={model.partial_bytes ? 'Lanjutkan' : 'Unduh'} disabled={busy || downloading || !room} onClick={() => act('download', model.id)} />}
@@ -63,7 +63,7 @@ function Row({ model, data, canManage, busy, act }: { model: LocalModel; data: L
     </div>
   </li>;
 }
-/** Download, activate and delete the local models that draft the semantic layer; every step reports its progress. */
+/** Download, activate and delete the local model used by every non-chat AI task; every step reports its progress. */
 export function LocalModels({ canManage }: { canManage: boolean }) {
   const client = useQueryClient();
   const query = useQuery({ queryKey: ['kaiLocalModels'], queryFn: () => localModelsFn(), retry: false,
@@ -81,7 +81,7 @@ export function LocalModels({ canManage }: { canManage: boolean }) {
       if (result.message) setNotice(result.message);
       await client.invalidateQueries({ queryKey: ['kaiSemanticDrafts'] });
     } catch (cause) {
-      setError(errorText(cause, 'Tindakan gagal. Coba lagi.'));
+      setError(errorText(cause, 'Tindakan gagal. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
@@ -92,10 +92,10 @@ export function LocalModels({ canManage }: { canManage: boolean }) {
       <h3 className="font-medium">Model AI lokal</h3>
       {data && <Badge text={data.router === 'ready' ? 'Server model berjalan' : 'Server model tidak berjalan'} state={data.router === 'ready' ? 'success' : 'danger'} />}
     </div>
-    <p className="text-sm text-(--cui-color-text-muted)">Model ini berjalan di CPU server, tanpa akses internet, dan dipakai untuk semua tugas AI selain chat: draf semantic layer, pelabelan baris massal, dan draf metadata OpenMetadata. Data yang diproses tidak keluar server. Hanya model yang Anda pilih yang diunduh dari Hugging Face, lalu checksum-nya diperiksa sebelum dipakai. Setelah unduhan selesai atau model dihapus, server model memuat ulang daftarnya sendiri dalam beberapa detik; layanan lain tidak terganggu.</p>
-    {query.isError && <Notice tone="error">Status model lokal tidak bisa dibaca.</Notice>}
-    {data?.router === 'unavailable' && <Notice tone="warning">Jalankan <code>make llm-up</code> di server untuk menyalakan server model. Unduhan dan penghapusan tetap bisa dilakukan.</Notice>}
-    {data?.disk && <span className="text-xs text-(--cui-color-text-muted)">Ruang disk server: {gb(data.disk.free)} kosong dari {gb(data.disk.total)}.</span>}
+    <p className="text-sm text-(--cui-color-text-muted)">Model berjalan di CPU server tanpa akses internet dan digunakan untuk seluruh tugas AI selain chat: draf semantic layer, draf metadata, dan pelabelan baris massal. Data tidak keluar dari server. Model diunduh dari Hugging Face dan diverifikasi sebelum digunakan.</p>
+    {query.isError && <Notice tone="error">Status model lokal tidak dapat dimuat.</Notice>}
+    {data?.router === 'unavailable' && <Notice tone="warning">Server model belum berjalan. Jalankan <code>make llm-up</code> di server. Unduhan dan penghapusan model tetap dapat dilakukan.</Notice>}
+    {data?.disk && <span className="text-xs text-(--cui-color-text-muted)">Ruang disk server: {gb(data.disk.free)} tersedia dari {gb(data.disk.total)}.</span>}
     {data?.download && <DownloadBox download={data.download} canManage={canManage} busy={busy} onPause={() => void act('pause')} />}
     {notice && <Notice tone="success">{notice}</Notice>}
     {error && <Notice tone="error">{error}</Notice>}

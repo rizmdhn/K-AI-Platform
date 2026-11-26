@@ -37,13 +37,13 @@ export function Export({ databases }: { databases: MetadataDatabase[] }) {
       }
       setDone(`${data.tables.length.toLocaleString('id-ID')} tabel dan ${data.columns.length.toLocaleString('id-ID')} kolom diekspor ke ${names.join(' dan ')}.`);
     } catch (cause) {
-      setError(errorText(cause, 'Ekspor gagal. Coba lagi.'));
+      setError(errorText(cause, 'Ekspor gagal. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
   }
   return <section className="flex max-w-3xl flex-col gap-3" aria-label="Ekspor metadata">
-    <p className="text-sm text-(--cui-color-text-muted)">Hanya nilai yang sudah disetujui, memakai kunci dari templat field (field nonaktif tidak ikut). Metadata tabel dan kolom dipisah: JSON berisi daftar field per tingkat, lalu daftar <code>tables</code> dan daftar <code>columns</code>; CSV menjadi dua file, satu untuk tabel dan satu untuk kolom. Komentar ClickHouse tidak ikut karena katalog biasanya sudah membacanya langsung dari ClickHouse.</p>
+    <p className="text-sm text-(--cui-color-text-muted)">Hanya nilai yang sudah disetujui, menggunakan kunci dari templat field (field nonaktif tidak ikut). Metadata tabel dan kolom dipisah: JSON berisi daftar field per tingkat, lalu daftar <code>tables</code> dan daftar <code>columns</code>; CSV menjadi dua file, satu untuk tabel dan satu untuk kolom. Komentar ClickHouse tidak ikut karena katalog biasanya sudah membacanya langsung dari ClickHouse.</p>
     <label className="flex max-w-sm flex-col gap-1 text-sm">Database
       <Select value={database} onChange={e => setDatabase(e.target.value)}>
         <option value="">Semua database</option>{databases.map(d => <option key={d.name} value={d.name}>{d.name}</option>)}</Select>

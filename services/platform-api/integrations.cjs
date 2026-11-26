@@ -39,7 +39,7 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
       if (!response.ok) throw new AccountError(typeof value.message === "string" ? value.message : "Pengaturan integrasi tidak tersedia.", [400, 409].includes(response.status) ? response.status : 503);
       return value;
     } catch (error) {
-      throw error instanceof AccountError ? error : new AccountError("Layanan akses data (MCP) tidak bisa dihubungi.", 503);
+      throw error instanceof AccountError ? error : new AccountError("Layanan akses data (MCP) tidak dapat dihubungi.", 503);
     } finally {
       clearTimeout(timer);
     }
@@ -95,6 +95,14 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
       return mcp("/drafts", "POST", { databases, updated_by: id, started_by_name: starter(req) }, SEMANTIC);
     },
     semanticDraftStop: async (req) => { await allowed(req, true); return mcp("/drafts", "DELETE", {}, SEMANTIC); },
+    /** Shared local-model queue (semantic + metadata drafts): everyone with read:configs sees it; cancelling needs manage:configs. */
+    localQueue: async (req) => { await allowed(req, false); return mcp("/queue", "GET", undefined, SEMANTIC); },
+    localQueueCancel: async (req) => {
+      await allowed(req, true);
+      const id = String(req.params?.id ?? "");
+      if (!/^[0-9a-f]{32}$/.test(id)) throw new AccountError("Job tidak ditemukan di antrean.", 404);
+      return mcp(`/queue?id=${id}`, "DELETE", {}, SEMANTIC);
+    },
     /** Local model manager (catalog download with checksum, pause/resume, activate, delete); viewing needs read:configs. */
     localModels: async (req) => { await allowed(req, false); return mcp("/models", "GET", undefined, SEMANTIC); },
     localModelAction: async (req) => {
@@ -158,7 +166,7 @@ function createIntegrations({ hasCapability, fetchImpl = fetch }) {
     /** Never throws: {sent:true} or {sent:false, configured, message} so account actions still return their link. */
     mail: async (to, subject, text) => {
       try { await mcp("", "POST", { to, subject, text }, MAIL); return { sent: true }; }
-      catch (error) { return { sent: false, configured: error?.status !== 409, message: error?.message ?? "Email tidak bisa dikirim." }; }
+      catch (error) { return { sent: false, configured: error?.status !== 409, message: error?.message ?? "Email tidak dapat dikirim." }; }
     },
   };
 }

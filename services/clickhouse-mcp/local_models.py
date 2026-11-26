@@ -27,11 +27,11 @@ CHUNK = 1 << 20
 # id = file name without .gguf (llama.cpp router mode names models after the file).
 CATALOG = [
     {"id": "Qwen2.5-Coder-3B-Instruct-Q4_K_M", "label": "Qwen2.5-Coder 3B", "repo": "bartowski/Qwen2.5-Coder-3B-Instruct-GGUF",
-     "size": 1929903360, "ram_gb": 3, "note": "Paling cepat, kualitas cukup untuk skema sederhana."},
+     "size": 1929903360, "ram_gb": 3, "note": "Tercepat. Sesuai untuk skema sederhana."},
     {"id": "Qwen2.5-Coder-7B-Instruct-Q4_K_M", "label": "Qwen2.5-Coder 7B", "repo": "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
-     "size": 4683074336, "ram_gb": 6, "note": "Rekomendasi. Diuji di kai-dev: sekitar 2 tabel per 3,5 menit dengan 4 thread CPU."},
+     "size": 4683074336, "ram_gb": 6, "note": "Direkomendasikan. Seimbang antara kecepatan dan akurasi."},
     {"id": "Qwen2.5-Coder-14B-Instruct-Q4_K_M", "label": "Qwen2.5-Coder 14B", "repo": "bartowski/Qwen2.5-Coder-14B-Instruct-GGUF",
-     "size": 8988111072, "ram_gb": 11, "note": "Lebih akurat, sekitar dua kali lebih lambat dari 7B. Butuh RAM besar."},
+     "size": 8988111072, "ram_gb": 11, "note": "Akurasi tertinggi. Waktu proses sekitar dua kali model 7B."},
 ]
 _download = {}
 _task = None
@@ -109,7 +109,7 @@ async def state():
     files, current = installed(), active()
     disk = shutil.disk_usage(ROOT) if os.path.isdir(ROOT) else None
     models = []
-    for entry in CATALOG + [{"id": i, "label": i, "repo": None, "size": s, "ram_gb": None, "note": "Disalin manual ke server."}
+    for entry in CATALOG + [{"id": i, "label": i, "repo": None, "size": s, "ram_gb": None, "note": "Dipasang manual."}
                             for i, s in files.items() if not _catalog(i)]:
         model_id = entry["id"]
         served = (router or {}).get(model_id)
@@ -145,7 +145,7 @@ async def _fetch(entry, job):
         have = 0
     needed = size - have + SPARE_BYTES
     if shutil.disk_usage(ROOT).free < needed:
-        raise ModelError(f"Ruang disk tidak cukup: butuh {needed / 1e9:.1f} GB kosong, tersedia "
+        raise ModelError(f"Ruang disk tidak mencukupi. Dibutuhkan {needed / 1e9:.1f} GB kosong, tersedia "
                          f"{shutil.disk_usage(ROOT).free / 1e9:.1f} GB. Hapus model lain atau kosongkan disk server.")
     digest = hashlib.sha256()
     if have:
@@ -160,7 +160,7 @@ async def _fetch(entry, job):
     async with httpx.AsyncClient(timeout=httpx.Timeout(30, read=120), trust_env=False, follow_redirects=True) as client:
         async with client.stream("GET", f"{HUB}/{entry['repo']}/resolve/main/{entry['id']}.gguf", headers=headers) as response:
             if have and response.status_code != 206:
-                raise ModelError("Server unduhan tidak mendukung lanjutan; hapus unduhan sebagian lalu mulai ulang.")
+                raise ModelError("Server unduhan tidak mendukung pelanjutan. Hapus unduhan sebagian, lalu unduh ulang.")
             response.raise_for_status()
             with open(part, "ab") as handle:
                 async for block in response.aiter_bytes(CHUNK):
@@ -179,12 +179,11 @@ async def _fetch(entry, job):
     job.update(phase="Memverifikasi checksum SHA-256", eta_seconds=None)
     if job["bytes"] != size or digest.hexdigest() != sha:
         os.remove(part)
-        raise ModelError("Checksum tidak cocok dengan Hugging Face; file dibuang. Coba unduh ulang.")
+        raise ModelError("Checksum tidak sesuai dengan Hugging Face sehingga file dihapus. Silakan unduh ulang.")
     os.makedirs(gguf, exist_ok=True)
     os.replace(part, os.path.join(gguf, f"{entry['id']}.gguf"))
     job.update(status="done", phase=None, finished_at=time.time(),
-               message="Unduhan selesai dan checksum cocok. Server model memperbarui daftarnya otomatis dalam beberapa "
-                       "detik; setelah itu klik Aktifkan.")
+               message="Unduhan selesai dan terverifikasi. Model dapat diaktifkan dalam beberapa detik.")
 
 
 async def _run(entry, job):
@@ -194,19 +193,19 @@ async def _run(entry, job):
         job.update(status="failed", phase=None, message=str(error))
     except httpx.HTTPError as error:
         job.update(status="failed", phase=None,
-                   message=f"Unduhan terputus ({type(error).__name__}). Bagian yang sudah terunduh disimpan; klik Lanjutkan. "
-                           "Bila server tanpa akses internet, salin file .gguf ke folder data/local-llm/gguf di server.")
+                   message=f"Unduhan terputus ({type(error).__name__}). Bagian yang sudah terunduh tersimpan; klik Lanjutkan. "
+                           "Untuk server tanpa akses internet, salin file .gguf ke folder data/local-llm/gguf di server.")
     except OSError as error:
-        job.update(status="failed", phase=None, message=f"File model tidak bisa ditulis ({error.strerror}).")
+        job.update(status="failed", phase=None, message=f"File model tidak dapat ditulis ({error.strerror}).")
 
 
 def start_download(model_id):
     global _task
     entry = _catalog(_valid(model_id))
     if not entry:
-        raise ModelError("Hanya model dari daftar yang bisa diunduh.")
+        raise ModelError("Hanya model dari daftar yang dapat diunduh.")
     if _download.get("status") == "running":
-        raise ModelError("Unduhan lain sedang berjalan. Tunggu atau jeda dulu.")
+        raise ModelError("Unduhan lain sedang berjalan. Jeda atau tunggu hingga selesai.")
     if model_id in installed():
         raise ModelError("Model ini sudah terpasang.")
     _cancel.clear()
@@ -232,19 +231,19 @@ async def activate(model_id):
         handle.write(model_id)
     router = await router_models()
     if router is None:
-        raise ModelError("Model dipilih, tetapi server model tidak berjalan. Jalankan make llm-up di server.")
+        raise ModelError("Model diaktifkan, tetapi server model belum berjalan. Jalankan make llm-up di server.")
     if model_id not in router:
-        return "Model dipilih. Server model sedang memperbarui daftarnya; model dimuat otomatis saat job pertama berjalan."
+        return "Model diaktifkan dan akan dimuat saat job pertama dijalankan."
     await _router_post("/models/load", model_id)
-    return "Model dipilih dan sedang dimuat ke memori."
+    return "Model diaktifkan dan sedang dimuat."
 
 
 async def delete(model_id, job_running=False):
     _valid(model_id)
     if job_running and model_id == active():
-        raise ModelError("Model ini sedang dipakai job draf. Hentikan job dulu.")
+        raise ModelError("Model sedang digunakan oleh job draf. Hentikan job terlebih dahulu.")
     if _download.get("model") == model_id and _download.get("status") == "running":
-        raise ModelError("Model ini sedang diunduh. Jeda unduhannya dulu.")
+        raise ModelError("Model sedang diunduh. Jeda unduhan terlebih dahulu.")
     gguf, downloads, path = _paths()
     removed = False
     if model_id in installed():
@@ -262,4 +261,4 @@ async def delete(model_id, job_running=False):
         os.remove(path)
     if _download.get("model") == model_id:
         _download.clear()
-    return "Model dihapus dan ruang disk dikembalikan."
+    return "Model berhasil dihapus."

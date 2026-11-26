@@ -29,7 +29,7 @@ export function WarehouseAccessSection({ userId }: { userId: string }) {
       const connected = result.state === 'active' && result.credentials_saved && result.reference_matches;
       if (mounted.current) { setSuccess(saving && connected); setError(saving && !connected ? 'Akses ClickHouse belum aktif. Periksa username dan password, lalu coba lagi.' : ''); setCleanupIncomplete(result.cleanup_complete === false); setConfirm(false); setConfirmRelease(false); if (saving && connected) setEditing(false); }
     } catch (cause) {
-      if (mounted.current) setError(errorText(cause, 'Perubahan akses ClickHouse gagal. Coba lagi.'));
+      if (mounted.current) setError(errorText(cause, 'Perubahan akses ClickHouse gagal. Silakan coba lagi.'));
     } finally {
       if (mounted.current) { setPassword(''); setBusy(false); }
       await Promise.all([client.invalidateQueries({ queryKey: key }), client.invalidateQueries({ queryKey: ['kaiAccount', userId] }), client.invalidateQueries({ queryKey: ['kaiAgents', userId] })]);
@@ -45,7 +45,7 @@ export function WarehouseAccessSection({ userId }: { userId: string }) {
         : await checkCredentialsFn({ data: { id: userId, username: username.trim(), password } });
       if (mounted.current) setCheck({ ...result, kind });
     } catch (cause) {
-      if (mounted.current) setCheck({ ok: false, kind, message: errorText(cause, 'Tes tidak bisa dijalankan. Coba lagi.') });
+      if (mounted.current) setCheck({ ok: false, kind, message: errorText(cause, 'Tes tidak dapat dijalankan. Silakan coba lagi.') });
     } finally {
       if (mounted.current) setChecking(null);
     }
@@ -69,7 +69,7 @@ export function WarehouseAccessSection({ userId }: { userId: string }) {
   return <section className="flex flex-col gap-3 border-t border-(--cui-color-stroke-default) pt-4" aria-label="Akses data ClickHouse">
     <div className="flex items-center justify-between gap-2"><h3 className="font-medium">Akses data ClickHouse</h3><Badge text={query.isPending ? 'Memuat' : label} state={active ? 'success' : query.isError ? 'danger' : disabledAccount || status?.state === 'revoked' ? 'disabled' : 'neutral'} /></div>
     {/* Bound credentials show as a summary with actions; the password form opens only to set or change it. */}
-    <p className="text-sm text-(--cui-color-text-muted)">{bound ? 'Pengguna ini memakai akun ClickHouse di bawah. Hak akses datanya mengikuti akun tersebut. Password tersimpan terenkripsi dan tidak pernah ditampilkan.' : 'Isi akun ClickHouse milik pengguna ini. Pengguna hanya bisa melihat data sesuai hak akses akun tersebut. Password tidak pernah ditampilkan ke pengguna.'}</p>
+    <p className="text-sm text-(--cui-color-text-muted)">{bound ? 'Pengguna ini menggunakan akun ClickHouse di bawah. Hak akses datanya mengikuti akun tersebut. Password tersimpan terenkripsi dan tidak pernah ditampilkan.' : 'Isi akun ClickHouse milik pengguna ini. Pengguna hanya dapat melihat data sesuai hak akses akun tersebut. Password tidak pernah ditampilkan ke pengguna.'}</p>
     {query.isPending && <p role="status" className="text-sm text-(--cui-color-text-muted)">Memuat akses data ClickHouse…</p>}
     {(query.isError || account.isError) && <Notice tone="error">Akses data ClickHouse tidak tersedia. Coba muat ulang.</Notice>}
     {disabledAccount && <p className="text-sm">Akun nonaktif. Akses data tidak dapat diaktifkan.</p>}
@@ -87,7 +87,7 @@ export function WarehouseAccessSection({ userId }: { userId: string }) {
         <Button type="primary" htmlType="submit" label={bound ? 'Simpan password' : 'Simpan kredensial'} disabled={busy || !!checking || !password || !username.trim()} />
         {bound && <Button type="secondary" htmlType="button" label="Batal" disabled={busy} onClick={() => { setEditing(false); setPassword(''); setCheck(null); setError(''); }} />}
       </div>
-      <p className="text-xs text-(--cui-color-text-muted)">{bound ? 'Tes kredensial memeriksa password baru tanpa menyimpan. Simpan password menguji ulang lalu menggantinya.' : 'Tes koneksi memeriksa server ClickHouse bisa dijangkau (tanpa login). Tes kredensial memeriksa login dan akses read-only tanpa menyimpan. Simpan kredensial menguji ulang lalu menyimpan password terenkripsi.'}</p>
+      <p className="text-xs text-(--cui-color-text-muted)">{bound ? 'Tes kredensial memeriksa password baru tanpa menyimpan. Simpan password menguji ulang lalu menggantinya.' : 'Tes koneksi memeriksa apakah server ClickHouse dapat dijangkau (tanpa login). Tes kredensial memeriksa login dan akses read-only tanpa menyimpan. Simpan kredensial menguji ulang lalu menyimpan password terenkripsi.'}</p>
     </form>}
     {status && bound && !editing && canManage && <div className="flex flex-wrap gap-2">
       {canSave && <Button type="secondary" htmlType="button" label="Ganti password" disabled={busy} onClick={() => { setCheck(null); setSuccess(false); setEditing(true); }} />}
@@ -95,13 +95,13 @@ export function WarehouseAccessSection({ userId }: { userId: string }) {
       {(status.state === 'revoked' ? cleanupIncomplete || !!account.data?.chatbot_cleanup_pending : true) && <Button type="danger" htmlType="button" label={status.state === 'revoked' ? 'Ulangi pencabutan akses' : 'Cabut akses'} disabled={busy} onClick={() => { setPassword(''); setConfirm(true); }} />}
       {status.state === 'revoked' && !released && <Button type="secondary" htmlType="button" label="Lepaskan akun ClickHouse" disabled={busy} onClick={() => { setPassword(''); setConfirmRelease(true); }} />}
     </div>}
-    {status && bound && !editing && canSave && <p className="text-xs text-(--cui-color-text-muted)">Akun ClickHouse lain tidak bisa dipasang ke pengguna ini: pencabutan bersifat permanen. Untuk akun lain, buat akun platform baru.</p>}
+    {status && bound && !editing && canSave && <p className="text-xs text-(--cui-color-text-muted)">Akun ClickHouse lain tidak dapat dipasang ke pengguna ini: pencabutan bersifat permanen. Untuk akun lain, buat akun platform baru.</p>}
     {check && <Notice tone={check.ok ? 'success' : 'error'}>{check.kind === 'connection' ? 'Tes koneksi: ' : 'Tes kredensial: '}{check.message}</Notice>}
     {success && !disabledAccount && <Notice tone="success">Berhasil terhubung ke ClickHouse.</Notice>}
     {cleanupIncomplete && <Notice tone="warning">Akses dicabut. Pembersihan akses chatbot belum selesai. Ulangi pencabutan akses.</Notice>}
-    {released && <Notice tone="info">Akun ClickHouse {status?.ch_username} sudah dilepas dari pengguna ini dan bisa dipasang ke pengguna lain.</Notice>}
+    {released && <Notice tone="info">Akun ClickHouse {status?.ch_username} sudah dilepas dari pengguna ini dan dapat dipasang ke pengguna lain.</Notice>}
     {error && <Notice tone="error">{error}</Notice>}
-    <ConfirmDialog open={confirmRelease} title="Lepaskan akun ClickHouse" description={`Username ${status?.ch_username ?? ''} akan bisa dipasang ke pengguna lain, dan pengguna itu mendapat hak akses data akun ClickHouse tersebut. Pastikan akun ini memang dialihkan ke orang lain (bukan akun pribadi orang yang sudah keluar). Akses pengguna ini tetap dicabut permanen.`} confirmLabel="Lepaskan akun ClickHouse" saving={busy} onConfirm={() => void run(() => releaseWarehouseFn({ data: { id: userId } }), false)} onCancel={() => setConfirmRelease(false)} />
-    <ConfirmDialog open={confirm} title="Cabut akses ClickHouse" description="Pengguna tidak bisa memakai akses data ClickHouse ini. Izin chatbot CH yang dikelola juga akan dicabut." confirmLabel="Cabut akses" saving={busy} onConfirm={() => void run(() => revokeWarehouseFn({ data: { id: userId } }), false)} onCancel={() => setConfirm(false)} />
+    <ConfirmDialog open={confirmRelease} title="Lepaskan akun ClickHouse" description={`Username ${status?.ch_username ?? ''} akan dapat dipasang ke pengguna lain, dan pengguna itu mendapat hak akses data akun ClickHouse tersebut. Pastikan akun ini memang dialihkan ke orang lain (bukan akun pribadi orang yang sudah keluar). Akses pengguna ini tetap dicabut permanen.`} confirmLabel="Lepaskan akun ClickHouse" saving={busy} onConfirm={() => void run(() => releaseWarehouseFn({ data: { id: userId } }), false)} onCancel={() => setConfirmRelease(false)} />
+    <ConfirmDialog open={confirm} title="Cabut akses ClickHouse" description="Pengguna tidak dapat menggunakan akses data ClickHouse ini. Izin chatbot CH yang dikelola juga akan dicabut." confirmLabel="Cabut akses" saving={busy} onConfirm={() => void run(() => revokeWarehouseFn({ data: { id: userId } }), false)} onCancel={() => setConfirm(false)} />
   </section>;
 }

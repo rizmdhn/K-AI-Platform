@@ -39,9 +39,9 @@ function Editor({ detail, canManage, onSaved }: { detail: MetadataDetail; canMan
       const saved = await reviewMetadataFn({ data: { ref: detail.ref, action, ...(action === 'approve' ? { values: form } : {}) } });
       onSaved(saved);
       setForm(initial(saved));
-      setDone(action === 'approve' ? 'Disetujui sebagai rekomendasi, siap dikirim ke katalog (tab Ekspor). Agent baru memakainya setelah katalog menerimanya.' : 'Draf ditolak. Tabel ini tidak diusulkan ulang sampai skemanya berubah atau field baru ditambahkan.');
+      setDone(action === 'approve' ? 'Rekomendasi disetujui dan siap dikirim ke katalog melalui tab Ekspor. Agent menggunakannya setelah katalog menerimanya.' : 'Draf ditolak. Tabel ini tidak akan diusulkan kembali hingga skemanya berubah atau field baru ditambahkan.');
     } catch (cause) {
-      setError(errorText(cause, 'Tidak bisa disimpan. Coba lagi.'));
+      setError(errorText(cause, 'Tidak dapat disimpan. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
@@ -99,7 +99,7 @@ export function Review({ refName, canManage, onClose }: { refName: string; canMa
       <Button type="secondary" label="Tutup" onClick={onClose} />
     </div>
     {query.isPending && <p className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
-    {query.isError && <Notice tone="error">{errorText(query.error, 'Metadata tabel ini tidak bisa dimuat.')}</Notice>}
+    {query.isError && <Notice tone="error">{errorText(query.error, 'Metadata tabel ini tidak dapat dimuat.')}</Notice>}
     {detail && <Editor key={`${detail.ref}-${detail.updated_at}`} detail={detail} canManage={canManage} onSaved={saved} />}
   </aside>;
 }

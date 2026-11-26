@@ -69,7 +69,7 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch.object(models.shutil, "disk_usage", return_value=mock.Mock(free=10, total=100)):
             job = await self.download()
         self.assertEqual(job["status"], "failed")
-        self.assertIn("Ruang disk tidak cukup", job["message"])
+        self.assertIn("Ruang disk tidak mencukupi", job["message"])
         self.assertFalse(any("/resolve/" in path for _, path, _ in self.calls))
 
     async def test_only_catalog_models_and_safe_names(self):

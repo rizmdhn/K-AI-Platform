@@ -31,10 +31,10 @@ export function IntegrationsPanel({ defaultOpen = false }: { defaultOpen?: boole
       } else {
         client.setQueryData(['kaiOpenMetadata'], await saveOpenMetadataFn({ data: payload() }));
         setTested(null); void client.invalidateQueries({ queryKey: ['kaiOpenMetadataDatabases'] });
-        setToken(''); setNotice('Tersimpan. Pencarian tabel langsung memakai pengaturan baru; worker draf membacanya dalam 1 menit.');
+        setToken(''); setNotice('Tersimpan. Pencarian tabel langsung menggunakan pengaturan baru; worker draf membacanya dalam 1 menit.');
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Pengaturan integrasi gagal. Coba lagi.');
+      setError(cause instanceof Error ? cause.message : 'Pengaturan integrasi gagal. Silakan coba lagi.');
     } finally {
       setBusy(false);
     }
@@ -47,11 +47,11 @@ export function IntegrationsPanel({ defaultOpen = false }: { defaultOpen?: boole
       <h2 className="font-medium">Integrasi OpenMetadata <Badge text={label} state={data?.source === 'none' ? 'neutral' : query.isError ? 'danger' : 'success'} /></h2>
       <Button type="secondary" label={open ? 'Tutup' : 'Atur'} aria-expanded={open} onClick={() => setOpen(!open)} />
     </div>
-    <p className="mt-2 text-sm text-(--cui-color-text-muted)">Katalog metadata ClickHouse milik klien. Pencarian tabel memakai deskripsi dari OpenMetadata, hanya untuk tabel dan kolom yang boleh dilihat pengguna. DBA menyetujui metadata di OpenMetadata.</p>
-    {query.isError && <div className="mt-2"><Notice tone="error">Pengaturan integrasi tidak bisa dibaca.</Notice></div>}
+    <p className="mt-2 text-sm text-(--cui-color-text-muted)">Katalog metadata ClickHouse milik klien. Pencarian tabel menggunakan deskripsi dari OpenMetadata, hanya untuk tabel dan kolom yang dapat diakses pengguna. DBA menyetujui metadata di OpenMetadata.</p>
+    {query.isError && <div className="mt-2"><Notice tone="error">Pengaturan integrasi tidak dapat dimuat.</Notice></div>}
     {open && data && <form className="mt-3 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void run('save'); }}>
       {!data.storage_available && <Notice tone="warning">Penyimpanan pengaturan belum disiapkan di server (jalankan make warehouse-local-setup). Sampai itu, nilai dibaca dari .env.</Notice>}
-      {!canManage && <p className="text-sm">Anda hanya bisa melihat. Perubahan butuh izin kelola konfigurasi.</p>}
+      {!canManage && <p className="text-sm">Anda hanya dapat melihat. Perubahan memerlukan izin kelola konfigurasi.</p>}
       <label className="flex flex-col gap-1 text-sm">URL OpenMetadata<input className={inputClass} value={form.url} disabled={disabled} placeholder="https://openmetadata.perusahaan.co.id" maxLength={2048} onChange={(e) => set('url', e.target.value)} /></label>
       <label className="flex flex-col gap-1 text-sm">Nama service ClickHouse di OpenMetadata<input className={inputClass} value={form.service} disabled={disabled} maxLength={256} onChange={(e) => set('service', e.target.value)} /></label>
       <label className="flex flex-col gap-1 text-sm">Token bot OpenMetadata<input className={inputClass} type="password" autoComplete="new-password" value={token} disabled={disabled} maxLength={8192} placeholder={data.token_set ? 'Tersimpan. Kosongkan untuk mempertahankan' : 'Izin: baca tabel dan buat suggestion'} onChange={(e) => setToken(e.target.value)} /></label>
@@ -94,7 +94,7 @@ function DatabasePicker({ rows, selected, disabled, loading, failed, onChange }:
   return <div className="flex flex-col gap-1 text-sm">
     <span>Database yang dibuatkan draf <span className="text-(--cui-color-text-muted)">({selected.length ? `${selected.length} dipilih` : 'tidak ada yang dipilih = semua database'})</span></span>
     {all.length === 0
-      ? <p className="text-xs text-(--cui-color-text-muted)">{loading ? 'Memuat daftar database dari OpenMetadata…' : failed ? 'Daftar database tidak bisa dibaca dari OpenMetadata.' : 'Simpan koneksi atau klik Uji koneksi untuk menampilkan daftar database.'}</p>
+      ? <p className="text-xs text-(--cui-color-text-muted)">{loading ? 'Memuat daftar database dari OpenMetadata…' : failed ? 'Daftar database tidak dapat dimuat dari OpenMetadata.' : 'Simpan koneksi atau klik Uji koneksi untuk menampilkan daftar database.'}</p>
       : <div className="overflow-x-auto rounded-lg border border-(--cui-color-stroke-default)"><table className="w-full text-left text-sm">
           <thead><tr className="text-xs text-(--cui-color-text-muted)">
             <th className={cell}><input type="checkbox" aria-label="Pilih semua database" disabled={disabled} checked={rows.length > 0 && rows.every((r) => selected.includes(r.name))} onChange={(e) => onChange(e.target.checked ? rows.map((r) => r.name) : [])} /></th>

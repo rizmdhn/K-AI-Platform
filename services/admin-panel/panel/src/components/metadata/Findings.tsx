@@ -39,7 +39,7 @@ export function Findings({ databases }: { databases: MetadataDatabase[] }) {
       setDone(`${whole.format(summary.total)} temuan di ${whole.format(summary.databases)} database. Ringkasannya tampil di Dashboard.`);
       void client.invalidateQueries({ queryKey: ['kaiMetadataFindingsSummary'] });
     } catch (cause) {
-      setError(errorText(cause, 'Pemeriksaan gagal. Coba lagi.'));
+      setError(errorText(cause, 'Pemeriksaan gagal. Silakan coba lagi.'));
     } finally {
       setBusy(false);
     }
@@ -53,14 +53,14 @@ export function Findings({ databases }: { databases: MetadataDatabase[] }) {
       </label>
       <Button type="secondary" label={busy ? 'Memeriksa…' : 'Periksa semua database'} disabled={busy} onClick={() => void checkAll()} />
     </div>
-    {data && !data.catalog.configured && <Notice tone="info">Belum ada katalog yang tersambung, jadi perbedaan dengan katalog belum bisa diperiksa. Yang tampil hanya kemungkinan PII dan tabel tanpa deskripsi.</Notice>}
-    {data?.catalog.ok === false && <Notice tone="warning">Sinkron katalog terakhir gagal; temuan memakai salinan katalog sebelumnya.</Notice>}
+    {data && !data.catalog.configured && <Notice tone="info">Katalog belum terhubung sehingga perbedaan dengan katalog belum dapat diperiksa. Yang tampil hanya kemungkinan PII dan tabel tanpa deskripsi.</Notice>}
+    {data?.catalog.ok === false && <Notice tone="warning">Sinkron katalog terakhir gagal; temuan menggunakan salinan katalog sebelumnya.</Notice>}
     <div role="group" aria-label="Saring jenis temuan" className="flex flex-wrap gap-1">
       <Button type={kind ? 'secondary' : 'primary'} label={`Semua (${whole.format(all)})`} onClick={() => pick(undefined)} />
       {KINDS.map(k => <Button key={k} type={kind === k ? 'primary' : 'secondary'} label={`${FINDING[k].label} (${whole.format(data?.counts[k] ?? 0)})`} onClick={() => pick(k)} />)}
     </div>
     {done && <Notice tone="success">{done}</Notice>}
-    {(error || query.isError) && <Notice tone="error">{error || errorText(query.error, 'Temuan tidak bisa dimuat.')}</Notice>}
+    {(error || query.isError) && <Notice tone="error">{error || errorText(query.error, 'Temuan tidak dapat dimuat.')}</Notice>}
     <DataTable caption={`Temuan di ${database}`} columns={COLUMNS} rows={data?.findings ?? []} rowKey={r => `${r.kind}-${r.ref}-${r.column ?? ''}`}
       total={data?.total ?? 0} page={view.page} size={view.size} loading={query.isFetching}
       onPage={page => setView(v => ({ ...v, page }))} onSize={size => setView({ page: 1, size: size as PageSize })} empty="Tidak ada temuan." />

@@ -2,7 +2,7 @@ const { AccountError } = require('./accounts.cjs');
 function createWarehouseActions({accounts,warehouse,agents}) {
   const empty=req=>({...req,headers:req.headers,body:{}});
   async function cleanup(req) {try{return await agents.revokeManaged(empty(req));}catch(error){return{cleanup_complete:false,reason:`error ${error?.status??''}`};}}
-  const OWNER='Akun ini pemilik chatbot K-AI. Pindahkan kepemilikan ke ADMIN lain dulu (make agents-transfer AGENT_OWNER_ID=<ID ADMIN lain>), lalu ulangi.';
+  const OWNER='Akun ini pemilik chatbot K-AI. Pindahkan kepemilikan ke ADMIN lain terlebih dahulu (make agents-transfer AGENT_OWNER_ID=<ID ADMIN lain>), lalu ulangi.';
   // Lookup failure never blocks a disable: losing the chatbot is better than keeping a compromised account.
   const ownsAgent=req=>agents.ownsManaged?agents.ownsManaged(empty(req)).catch(()=>false):false;
   async function save(req) {
@@ -54,7 +54,7 @@ function createWarehouseActions({accounts,warehouse,agents}) {
     let result;
     try { result=await warehouse.release(empty(req)); }
     catch(error) {
-      if(error?.status===409)throw new AccountError('Akun ClickHouse hanya bisa dilepas setelah aksesnya dicabut. Cabut akses dulu.',409);
+      if(error?.status===409)throw new AccountError('Akun ClickHouse hanya dapat dilepas setelah aksesnya dicabut. Cabut akses terlebih dahulu.',409);
       throw error;
     }
     await accounts.update({...req,headers:req.headers,body:{warehouse:null}});
