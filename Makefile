@@ -52,8 +52,8 @@ backup:
 embeddings-up: check
 	$(COMPOSE) --profile documents up -d --wait --wait-timeout 900 embeddings
 
-# Local CPU model server for semantic layer drafts. Models are downloaded, activated and deleted in the Admin Panel
-# (menu Semantic layer → tab Buat draf AI); this only starts the server, it downloads nothing.
+# Local CPU model server for every non-chat task (semantic and metadata drafts, bulk labelling). Models are downloaded, activated and deleted in the Admin Panel
+# (Integrasi → Model AI lokal); this only starts the server, it downloads nothing.
 llm-up: check
 	$(COMPOSE) --profile local-llm up -d --wait --wait-timeout 300 local-llm
 
