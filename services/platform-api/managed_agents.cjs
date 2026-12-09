@@ -238,4 +238,13 @@ function createManagedAgentPermissionContext(req, agentId, dependencies) {
   };
 }
 
-module.exports = { createManagedAgentPermissionContext, resolveManagedAgent, endpointModels };
+// manage:agents lists every agent (LibreChat getAgentListAccess), so an ADMIN would see the CH agent before having a
+// binding and every call would fail. Hide that spec unless the binding is eligible; other users keep the native ACL.
+async function visibleSpecs(specs, { canManageAgents, eligible }) {
+  if (!Array.isArray(specs?.list) || !specs.list.some((spec) => spec?.name === "kai-ch")) return specs;
+  if (!(await canManageAgents())) return specs;
+  const ok = await eligible().then((value) => value === true, () => false);
+  return ok ? specs : { ...specs, list: specs.list.filter((spec) => spec?.name !== "kai-ch") };
+}
+
+module.exports = { createManagedAgentPermissionContext, resolveManagedAgent, endpointModels, visibleSpecs };

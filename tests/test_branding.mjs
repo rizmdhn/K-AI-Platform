@@ -48,6 +48,13 @@ test("brands the shell and manifest while preserving upstream application refere
   for (const text of ["Contact:", "Kontak:"]) assert.equal(label.test(text), true, text);
   for (const text of ["Contact: Tim", "Contacts:", "Model:"]) assert.equal(label.test(text), false, text);
   assert.equal(brandShell({ ...input, index: result.index }).index.split("kai-hide-contact").length, 2, "idempotent");
+  const link = result.index.match(/<script id="kai-password-link">([\s\S]*?)<\/script>/);
+  assert.ok(link, "change-password menu link present");
+  assert.match(link[1], /href='\/change-password'/);
+  const logout = new RegExp(link[1].match(/\/(\^.*?\$)\//)[1]);
+  for (const text of ["Log out", "Keluar"]) assert.equal(logout.test(text), true, text);
+  assert.equal(logout.test("Log out of all"), false);
+  assert.equal(brandShell({ ...input, index: result.index }).index.split("kai-password-link").length, 2, "idempotent");
   const manifest = JSON.parse(result.manifest);
   assert.equal(manifest.name, "K-AI platform");
   assert.equal(manifest.short_name, "K-AI platform");

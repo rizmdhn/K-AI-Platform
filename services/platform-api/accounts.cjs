@@ -54,7 +54,7 @@ function parseCreate(value) {
     warehouse: parseReference(value.warehouse),
   };
 }
-function validatePassword(password, confirm, min = 8) {
+function validatePassword(password, confirm, min = 8, retry = "Buka kembali tautan dari administrator, lalu coba lagi.") {
   if (
     typeof password !== "string" ||
     password.length < Math.max(8, min) ||
@@ -62,9 +62,9 @@ function validatePassword(password, confirm, min = 8) {
     password.includes("\0")
   )
     throw new AccountError(
-      `Password minimal ${Math.max(8, min)} karakter dan maksimal 72 byte. Buka kembali tautan dari administrator, lalu coba lagi.`,
+      `Password minimal ${Math.max(8, min)} karakter dan maksimal 72 byte. ${retry}`,
     );
-  if (password !== confirm) throw new AccountError("Konfirmasi password tidak sama. Buka kembali tautan dari administrator, lalu coba lagi.");
+  if (password !== confirm) throw new AccountError(`Konfirmasi password tidak sama. ${retry}`);
   return password;
 }
 const activationHash = (token) =>
@@ -315,6 +315,21 @@ function createAccounts({ mongoose, hasCapability, bcrypt, origin }) {
     // ponytail: a failed session purge leaves old logins alive until they expire; the password itself is already replaced.
     if (reset) await clearSessions(body.userId).catch(() => {});
   }
+  // The signed-in user replaces their own password; every session (this one included) ends, so all devices log in again.
+  async function changePassword(req) {
+    strict(req.body, ["current_password", "password", "confirm_password"]);
+    const user = await find({ _id: id(String(req.user?.id ?? req.user?._id ?? "")) }, { password: 1 });
+    if (!user?.password) throw new AccountError("Akun ini tidak memakai password K-AI.", 409);
+    const current = req.body.current_password;
+    if (typeof current !== "string" || Buffer.byteLength(current) > 72 || !(await bcrypt.compare(current, user.password)))
+      throw new AccountError("Password saat ini salah.");
+    const password = validatePassword(req.body.password, req.body.confirm_password, parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8, "Periksa isian, lalu coba lagi.");
+    if (password === current) throw new AccountError("Password baru harus berbeda dari password saat ini.");
+    const result = await collection.updateOne({ _id: user._id, password: user.password }, { $set: { password: await bcrypt.hash(password, 12) } });
+    if (!result.modifiedCount) throw new AccountError("Password akun ini baru saja berubah. Login ulang, lalu coba lagi.", 409);
+    // ponytail: a failed session purge leaves old logins alive until they expire; the password itself is already replaced.
+    await clearSessions(user._id).catch(() => {});
+  }
   async function resetLink(req) {
     const actor = await actorFor(req, true), target = await targetFor(actor, req.params.id, true);
     strict(req.body, []);
@@ -488,6 +503,7 @@ function createAccounts({ mongoose, hasCapability, bcrypt, origin }) {
     update,
     reissue,
     resetLink,
+    changePassword,
     setRole,
     updateProfile,
     activate,

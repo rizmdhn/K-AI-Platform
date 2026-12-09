@@ -146,6 +146,7 @@ function installAdmin(router) {
   router.patch("/:id/kai-role", handle(warehouseActions.setRole));
   router.patch("/:id/kai-profile", handle(accounts.updateProfile));
 }
+const STYLE = "body{margin:0;background:#f5f7fb;color:#172b4d;font:16px system-ui;display:grid;min-height:100vh;place-items:center}main{background:white;border:1px solid #dce3ef;border-radius:16px;padding:32px;width:min(360px,80vw)}h1{font-size:24px}label,input,button{display:block;box-sizing:border-box;width:100%;margin-top:16px}input,button{padding:12px;border:1px solid #bac7da;border-radius:8px}button{background:#175cd3;color:white;cursor:pointer}p{line-height:1.5}a{color:#175cd3}[role=alert]{color:#a32323}";
 function page(res, message = "", success = false, status = 200) {
   const nonce = randomBytes(18).toString("base64");
   const escape = (value) =>
@@ -169,7 +170,7 @@ function page(res, message = "", success = false, status = 200) {
   res
     .type("html")
     .send(
-      `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Password akun K-AI</title><style nonce="${nonce}">body{margin:0;background:#f5f7fb;color:#172b4d;font:16px system-ui;display:grid;min-height:100vh;place-items:center}main{background:white;border:1px solid #dce3ef;border-radius:16px;padding:32px;width:min(360px,80vw)}h1{font-size:24px}label,input,button{display:block;box-sizing:border-box;width:100%;margin-top:16px}input,button{padding:12px;border:1px solid #bac7da;border-radius:8px}button{background:#175cd3;color:white;cursor:pointer}p{line-height:1.5}a{color:#175cd3}[role=alert]{color:#a32323}</style></head><body><main><strong>K-AI platform</strong><h1>${success ? "Password berhasil disimpan" : "Buat password Anda"}</h1><p>${success ? "Akun Anda siap dipakai. Login dengan email dan password baru Anda." : "Buat password baru untuk akun K-AI Anda. Tautan ini hanya dapat dipakai sekali dan berlaku 24 jam."}</p>${message ? `<p role="alert">${escape(message)}</p>` : ""}${success ? '<a href="/login">Login ke K-AI</a>' : `<form method="post" action="/activate-account"><input type="hidden" name="userId" id="userId"><input type="hidden" name="token" id="token"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" required minlength="${Math.max(8, parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8)}" maxlength="72"><label for="confirm">Ulangi password</label><input id="confirm" name="confirm_password" type="password" autocomplete="new-password" required maxlength="72"><button type="submit">Simpan password</button></form><p id="link-error" role="alert" hidden>Buka tautan yang dikirim administrator Anda.</p><script nonce="${nonce}">const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'','/activate-account');document.getElementById('userId').value=p.get('userId')||'';document.getElementById('token').value=p.get('token')||'';if(!p.get('token')){document.querySelector('button').disabled=true;document.getElementById('link-error').hidden=false}</script>`}</main></body></html>`,
+      `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Password akun K-AI</title><style nonce="${nonce}">${STYLE}</style></head><body><main><strong>K-AI platform</strong><h1>${success ? "Password berhasil disimpan" : "Buat password Anda"}</h1><p>${success ? "Akun Anda siap dipakai. Login dengan email dan password baru Anda." : "Buat password baru untuk akun K-AI Anda. Tautan ini hanya dapat dipakai sekali dan berlaku 24 jam."}</p>${message ? `<p role="alert">${escape(message)}</p>` : ""}${success ? '<a href="/login">Login ke K-AI</a>' : `<form method="post" action="/activate-account"><input type="hidden" name="userId" id="userId"><input type="hidden" name="token" id="token"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="new-password" required minlength="${Math.max(8, parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8)}" maxlength="72"><label for="confirm">Ulangi password</label><input id="confirm" name="confirm_password" type="password" autocomplete="new-password" required maxlength="72"><button type="submit">Simpan password</button></form><p id="link-error" role="alert" hidden>Buka tautan yang dikirim administrator Anda.</p><script nonce="${nonce}">const p=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'','/activate-account');document.getElementById('userId').value=p.get('userId')||'';document.getElementById('token').value=p.get('token')||'';if(!p.get('token')){document.querySelector('button').disabled=true;document.getElementById('link-error').hidden=false}</script>`}</main></body></html>`,
     );
 }
 const activationRouter = express.Router();
@@ -207,6 +208,58 @@ activationRouter.post(
     }
   },
 );
+// Self-service password change for a signed-in user. The page has no session of its own: its script gets an access
+// token from LibreChat's refresh cookie (as the chat app does on load) and posts it as a Bearer token, so no CSRF.
+function changePage(res) {
+  const nonce = randomBytes(18).toString("base64");
+  const min = Math.max(8, parseInt(process.env.MIN_PASSWORD_LENGTH, 10) || 8);
+  res.set({
+    "Cache-Control": "no-store",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+  });
+  const field = (id, label, auto) => `<label for="${id}">${label}</label><input id="${id}" name="${id}" type="password" autocomplete="${auto}" required maxlength="72"${id === "current_password" ? "" : ` minlength="${min}"`}>`;
+  res.type("html").send(
+    `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ganti password K-AI</title><style nonce="${nonce}">${STYLE}</style></head><body><main><strong>K-AI platform</strong><h1>Ganti password</h1><div id="form-view"><p>Password baru minimal ${min} karakter. Setelah diganti, semua perangkat keluar dan Anda login ulang dengan password baru.</p><form id="form">${field("current_password", "Password saat ini", "current-password")}${field("password", "Password baru", "new-password")}${field("confirm_password", "Ulangi password baru", "new-password")}<p id="msg" role="alert" hidden></p><button type="submit">Simpan password</button></form><p><a href="/">Kembali ke chat</a></p></div><div id="done-view" hidden><p role="status">Password berhasil diganti. Login ulang dengan password baru.</p><a href="/login">Login ke K-AI</a></div></main><script nonce="${nonce}">` +
+      `const f=document.getElementById('form'),m=document.getElementById('msg'),b=f.querySelector('button');` +
+      `const say=t=>{m.textContent=t;m.hidden=!t};` +
+      `const fail=async r=>{try{return(await r.json()).message}catch{return''}};` +
+      `f.addEventListener('submit',async e=>{e.preventDefault();say('');const d=Object.fromEntries(new FormData(f));` +
+      `if(d.password!==d.confirm_password)return say('Konfirmasi password tidak sama.');b.disabled=true;` +
+      `try{const s=await fetch('/api/auth/refresh',{method:'POST',credentials:'same-origin'});const t=s.ok&&(await s.json().catch(()=>({}))).token;` +
+      `if(!t)return say('Sesi Anda berakhir. Login dulu, lalu buka halaman ini lagi dari menu akun.');` +
+      `const r=await fetch('/change-password',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:JSON.stringify(d)});` +
+      `if(r.ok){f.reset();document.getElementById('form-view').hidden=true;document.getElementById('done-view').hidden=false;return}` +
+      `say((r.status===429?'Terlalu banyak percobaan. Tunggu beberapa menit, lalu coba lagi.':await fail(r))||'Password belum diganti. Coba lagi beberapa saat lagi.')}` +
+      `catch{say('Layanan sedang tidak tersedia. Coba lagi beberapa saat lagi.')}finally{b.disabled=false}});` +
+      `</script></body></html>`,
+  );
+}
+const passwordRouter = express.Router();
+passwordRouter.get("/", (_req, res) => changePage(res));
+// Per account, after login: an IP key would be shared by every user behind one proxy.
+const changeLimiter = require("express-rate-limit")({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => String(req.user?.id ?? req.user?._id),
+  handler: (_req, res) => res.status(429).json({ message: "Terlalu banyak percobaan. Coba lagi dalam 15 menit." }),
+});
+passwordRouter.post(
+  "/",
+  middleware.requireJwtAuth,
+  middleware.checkBan,
+  changeLimiter,
+  async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      await accounts.changePassword(req);
+      res.json({ ok: true });
+    } catch (error) {
+      errorResponse(res, error);
+    }
+  },
+);
 const internalWarehouseRouter = express.Router();
 internalWarehouseRouter.get("/:id", async (req, res) => {
   res.set("Cache-Control", "no-store");
@@ -222,4 +275,11 @@ jobsRouter.get("/:file", require("./job_download.cjs").createJobDownload());
 // Files made by the create_document tool (signed link, same scheme).
 const filesRouter = express.Router();
 filesRouter.get("/:file", require("./job_download.cjs").createFileDownload());
-module.exports = { installAdmin, activationRouter, internalWarehouseRouter, jobsRouter, filesRouter };
+const visibleSpecs = (req, specs) => {
+  const user = { id: String(req.user?.id ?? req.user?._id ?? ""), role: req.user?.role, tenantId: req.user?.tenantId };
+  return require("./managed_agents.cjs").visibleSpecs(specs, {
+    canManageAgents: async () => !!req.user && (await require("~/server/middleware/roles/capabilities").hasCapability(user, "manage:agents")) === true,
+    eligible: async () => (await warehouse.eligibility({ user: req.user, headers: req.headers, params: { id: user.id }, body: {} })).eligible,
+  });
+};
+module.exports = { installAdmin, activationRouter, passwordRouter, visibleSpecs, internalWarehouseRouter, jobsRouter, filesRouter };

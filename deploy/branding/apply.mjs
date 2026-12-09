@@ -25,6 +25,9 @@ const LOCK_PICKER = `<style id="kai-lock-picker">[data-testid="model-selector-bu
 // Agents show "Contact: <owner name>" on the landing page, i.e. the admin who ran setup; kAI is run by a
 // team, so hide that row (the managed agents also carry a team support_contact for other views).
 const HIDE_CONTACT = `<script id="kai-hide-contact">setInterval(function(){document.querySelectorAll('span.shrink-0').forEach(function(s){if(/^(Contact|Kontak):$/.test(s.textContent.trim())&&s.parentElement)s.parentElement.style.display='none'})},300)</script>`;
+// LibreChat has no self-service password change; add "Ganti password" above "Log out" in the account menu,
+// linking to the platform page (/change-password). ponytail: matched by the item text, re-checked every 300 ms.
+const PASSWORD_LINK = `<script id="kai-password-link">setInterval(function(){document.querySelectorAll('[role="option"],[role="menuitem"]').forEach(function(o){if(!/^(Log out|Logout|Keluar)$/.test(o.textContent.trim())||document.getElementById('kai-change-password'))return;var a=document.createElement('a');a.id='kai-change-password';a.href='/change-password';a.className=o.className;a.innerHTML=o.innerHTML;var s=a.querySelector('svg');if(s)s.innerHTML='<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>';var w=document.createTreeWalker(a,4),n,d=0;while(n=w.nextNode())if(n.nodeValue.trim())n.nodeValue=d++?'':'Ganti password';if(!d)a.textContent='Ganti password';o.parentNode.insertBefore(a,o)})},300)</script>`;
 // P6-11: LibreChat keeps its rotated file logs 14 days (hard-coded in data-schemas); follow
 // KAI_LOG_RETENTION_DAYS instead (whole days, default 90), read when the api process starts.
 const RETENTION_14D = 'maxFiles: "14d"';
@@ -76,6 +79,7 @@ export function brandShell({ index, manifest, serviceWorker, icons }) {
     "$1#175cd3$2",
   );
   if (!index.includes("</head>")) throw new Error("Unexpected head branding seam");
+  if (!index.includes(PASSWORD_LINK)) index = index.replace("</head>", PASSWORD_LINK + "</head>");
   if (!index.includes(HIDE_REVOKE)) index = index.replace("</head>", HIDE_REVOKE + "</head>");
   if (!index.includes(HIDE_CONTACT)) index = index.replace("</head>", HIDE_CONTACT + "</head>");
   if (!index.includes(LOCK_PICKER)) index = index.replace("</head>", LOCK_PICKER + "</head>");

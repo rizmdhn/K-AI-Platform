@@ -407,3 +407,16 @@ test("a CH model listed for the provider endpoint by an admin (Admin Panel) is a
   f.state.agent.model = "admin-model";
   assert.equal(await f.context().canUseServers({ id: "alice" }, KEY), false);
 });
+
+test("CH spec is hidden from agent managers without an eligible binding; others keep the native ACL", async () => {
+  const { visibleSpecs } = require("../services/platform-api/managed_agents.cjs");
+  const specs = { enforce: true, list: [{ name: "kai-assistant" }, { name: "kai-ch" }] };
+  const names = (value) => value.list.map((spec) => spec.name);
+  const run = (manage, eligible) => visibleSpecs(specs, { canManageAgents: async () => manage, eligible });
+  assert.deepEqual(names(await run(true, async () => false)), ["kai-assistant"]);
+  assert.deepEqual(names(await run(true, async () => { throw new Error("mcp down"); })), ["kai-assistant"]);
+  assert.deepEqual(names(await run(true, async () => true)), ["kai-assistant", "kai-ch"]);
+  assert.equal(await run(false, async () => { throw new Error("not called"); }), specs);
+  assert.equal((await run(true, async () => false)).enforce, true);
+  assert.equal(await visibleSpecs(undefined, { canManageAgents: async () => true, eligible: async () => false }), undefined);
+});
