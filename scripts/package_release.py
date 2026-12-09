@@ -11,7 +11,7 @@ import stat
 import tarfile
 
 PATTERNS=('Makefile','.env.example','deploy/*.yml','deploy/librechat.yaml','deploy/upstream/docker-compose.yml',
-          'deploy/upstream/LICENSE','deploy/upstream/lock.json','deploy/proxy/Caddyfile',
+          'deploy/upstream/LICENSE','deploy/upstream/lock.json','deploy/proxy/Caddyfile','deploy/local-llm/supervise.sh',
           'deploy/branding/Dockerfile','deploy/branding/.dockerignore','deploy/branding/*.mjs','deploy/branding/*.svg',
           'services/platform-api/Dockerfile','services/platform-api/.dockerignore','services/platform-api/*.cjs','services/platform-api/*.mjs',
           'services/admin-panel/Dockerfile','services/admin-panel/.dockerignore','services/admin-panel/UPSTREAM.md',
