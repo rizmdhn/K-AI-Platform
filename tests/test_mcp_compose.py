@@ -120,10 +120,10 @@ class MCPComposeTests(unittest.TestCase):
         self.assertEqual(set(llm["networks"]), {"embed_private"})  # downloads go through the MCP, never this container
         self.assertEqual(llm["profiles"], ["local-llm"])
         self.assertFalse(llm.get("ports"))
-        # A bind folder next to the repo (not Docker's disk), shared by these two services only.
-        holders = {name for name, service in config["services"].items()
+        # A bind folder next to the repo (not Docker's disk); metadata-worker only reads it (active model name).
+        holders = {name: v.get("read_only", False) for name, service in config["services"].items()
                    for v in service.get("volumes", []) if str(v.get("source", "")).endswith("/data/local-llm")}
-        self.assertEqual(holders, {"clickhouse-mcp", "local-llm"})
+        self.assertEqual(holders, {"clickhouse-mcp": False, "local-llm": False, "metadata-worker": True})
 
     def test_private_service_has_only_api_network_and_egress(self):
         config = render()
@@ -133,7 +133,7 @@ class MCPComposeTests(unittest.TestCase):
         self.assertTrue(config["networks"]["embed_private"]["internal"])
         self.assertEqual(
             {name for name, service in config["services"].items() if "embed_private" in service.get("networks", {})},
-            {"clickhouse-mcp", "embeddings", "local-llm"},  # local model servers, no tools_private
+            {"clickhouse-mcp", "embeddings", "local-llm", "metadata-worker"},  # local model servers + their callers, no tools_private
         )
         self.assertTrue(config["networks"]["tools_private"]["internal"])
         # vertex-proxy (internet egress) shares an internal network with api only, never with the MCP.

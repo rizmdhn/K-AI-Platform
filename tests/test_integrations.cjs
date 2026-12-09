@@ -33,9 +33,9 @@ test("read-only config admins can view but not save or test; others cannot view"
 
 test("each section forwards only its own fields; unknown sections are 404", async () => {
   const { api, calls, req } = build();
-  await api.save(req({ model: "m", api_key: "k", url: "https://om", max_memory_gb: 9 }, "batch_model"));
+  await api.save(req({ enabled: true, jobs_per_day: 5, model: "m", api_key: "k", url: "https://om", max_memory_gb: 9 }, "batch_model"));
   assert.match(calls[0].url, /integrations\/batch_model$/);
-  assert.deepEqual(JSON.parse(calls[0].init.body), { model: "m", api_key: "k", updated_by: ADMIN });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { enabled: true, jobs_per_day: 5, updated_by: ADMIN });
   await api.save(req({ max_memory_gb: 9, model: "m" }, "limits"));
   assert.deepEqual(JSON.parse(calls[1].init.body), { max_memory_gb: 9, updated_by: ADMIN });
   await assert.rejects(api.get(req({}, "../binding")), { status: 404 });
@@ -85,7 +85,7 @@ test("semantic paging, tables and bulk: only listed query keys pass, the admin i
   await api.semanticBulk(req({ body: { status: "approved", ids: ["x"], updated_by: "c".repeat(24) } }));
   assert.deepEqual(JSON.parse(calls[2].init.body), { status: "approved", updated_by: ADMIN, ids: ["x"] });
   await api.semanticDraftStart(req({ body: { databases: ["kai_demo", "gold_mart"] } }));
-  assert.deepEqual(JSON.parse(calls[3].init.body), { databases: ["kai_demo", "gold_mart"], updated_by: ADMIN });
+  assert.deepEqual(JSON.parse(calls[3].init.body), { databases: ["kai_demo", "gold_mart"], updated_by: ADMIN, started_by_name: "" });
   await assert.rejects(api.semanticDraftStart(req({ body: { database: "kai_demo" } })), { status: 400 });
   const viewer = build(["access:admin", "read:configs"]);
   await assert.rejects(viewer.api.semanticBulk(req({ body: { status: "approved", ids: ["x"] } })), { status: 403 });
