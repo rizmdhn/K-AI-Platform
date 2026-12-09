@@ -88,14 +88,14 @@ class IntegrationSettingsTests(unittest.TestCase):
             self.assertIn("warehouse-local-setup", json.loads(response.body)["message"])
             self.assertEqual(asyncio.run(settings.settings_request(Request({**FORM, "updated_by": "x"}, "PUT"))).status_code, 400)
 
-    def test_batch_model_key_is_encrypted_kept_and_hidden(self):
+    def test_batch_settings_keep_only_the_switch_and_limits(self):
+        # Bulk labelling runs on the local model: model, URL and API key from older forms are dropped, never stored.
         form = {"enabled": True, "base_url": "https://model.example/v1/", "model": "gemma3:27b", "api_key": "model-key",
                 "jobs_per_day": 5, "sample_rows": 1000}
         clean = settings.clean_batch(form, {})
-        self.assertEqual((clean["KAI_BATCH_MODEL_BASE_URL"], clean["KAI_BATCH_SAMPLE_ROWS"]), ("https://model.example/v1", "1000"))
-        self.assertEqual(settings.clean_batch({**form, "api_key": ""}, {"KAI_BATCH_MODEL_API_KEY": "saved"})["KAI_BATCH_MODEL_API_KEY"], "saved")
-        for change, message in [({"api_key": ""}, "API key"), ({"base_url": "ftp://x"}, "URL"), ({"model": "a b"}, "model"),
-                                ({"sample_rows": 99999}, "sampel")]:
+        self.assertEqual(clean, {"KAI_BATCH_ENABLED": "true", "KAI_BATCH_JOBS_PER_DAY": "5", "KAI_BATCH_SAMPLE_ROWS": "1000"})
+        self.assertEqual(settings.clean_batch({}, {})["KAI_BATCH_ENABLED"], "false")
+        for change, message in [({"sample_rows": 99999}, "sampel"), ({"jobs_per_day": 0}, "job")]:
             with self.subTest(change=change), self.assertRaisesRegex(settings.SettingsError, message):
                 settings.clean_batch({**form, **change}, {})
         stored = {}
@@ -114,15 +114,10 @@ class IntegrationSettingsTests(unittest.TestCase):
             settings.save(clean, "a" * 24, self.env, "batch_model")
         name, config, secret, version, by = stored["params"]
         self.assertEqual(name, "batch_model")
-        self.assertNotIn("model-key", config)
+        self.assertNotIn("model-key", config + str(secret))
         row = (json.loads(config), secret, version, by, datetime(2026, 11, 10, tzinfo=timezone.utc))
-        value = settings.effective(self.env, row=row, name="batch_model")
-        self.assertEqual(value["KAI_BATCH_MODEL_API_KEY"], "model-key")
-        with self.assertRaises(Exception):  # a key encrypted for one section cannot be read as another
-            settings.effective(self.env, row=row, name=settings.NAME)
-        public = settings.public_batch(value, row)
-        self.assertNotIn("model-key", json.dumps(public))
-        self.assertTrue(public["secret_set"])
+        public = settings.public_batch(settings.effective(self.env, row=row, name="batch_model"), row)
+        self.assertEqual(public["settings"], {"enabled": True, "jobs_per_day": 5, "sample_rows": 1000})
 
     def test_limits_round_trip_in_friendly_units(self):
         clean = settings.clean_limits({"max_execution_seconds": 20, "max_memory_gb": 8, "max_rows_million": 500,
@@ -136,12 +131,12 @@ class IntegrationSettingsTests(unittest.TestCase):
             settings.clean_limits({"max_execution_seconds": 60}, {})
 
     def test_current_prefers_saved_sections_and_survives_a_database_outage(self):
-        env = {**self.env, "KAI_CATALOG_DSN": "postgresql://x", "KAI_CH_MAX_EXECUTION_TIME": "25", "KAI_BATCH_MODEL": "env-model"}
+        env = {**self.env, "KAI_CATALOG_DSN": "postgresql://x", "KAI_CH_MAX_EXECUTION_TIME": "25", "KAI_BATCH_SAMPLE_ROWS": "1500"}
         rows = {"limits": ({"KAI_CH_MAX_EXECUTION_TIME": "10"}, None, None, "a" * 24, datetime.now(timezone.utc))}
         settings.reset_current()
         with mock.patch.object(settings, "read_row", lambda e, name: rows.get(name)):
             values = settings.current(env)
-        self.assertEqual((values["KAI_CH_MAX_EXECUTION_TIME"], values["KAI_BATCH_MODEL"]), ("10", "env-model"))
+        self.assertEqual((values["KAI_CH_MAX_EXECUTION_TIME"], values["KAI_BATCH_SAMPLE_ROWS"]), ("10", "1500"))
         settings.reset_current()
 
         def down(e, name):

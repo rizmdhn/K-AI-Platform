@@ -149,7 +149,8 @@ async def start_row_labeling(
 
     sql: one read-only SELECT whose FIRST column is the row id and whose other columns hold the text.
     Up to 5000 rows are all labelled; above that a random sample is labelled and the result is an
-    estimate with a margin of error. labels: the only allowed labels. Returns a job_id; poll get_row_labeling_job.
+    estimate with a margin of error. labels: the only allowed labels. Returns a job_id. The job runs in the
+    background: end your reply after starting it; call get_row_labeling_job only when the user asks for the result.
     """
     owner = _owner()
     values = await asyncio.to_thread(_settings)
@@ -189,10 +190,12 @@ async def start_row_labeling(
                      "_model": (base, model, "local")}
     asyncio.get_running_loop().create_task(_run(_jobs[job_id]))
     minutes = max(1, round(len(rows) / BATCH_SIZE * 90 / 60))  # ponytail: ~90 s per batch on a CPU 7B, measure on the server
-    result = {"job_id": job_id, "rows": len(rows), "estimated_minutes": minutes, "status": "running"}
+    result = {"job_id": job_id, "rows": len(rows), "estimated_minutes": minutes, "status": "running",
+              "note": "Runs in the background. Finish your reply now: tell the user it started, the estimated minutes, "
+                      "and to ask for the result later. Do not call get_row_labeling_job in this reply."}
     if sampled:
         result |= {"sampled": True, "population": population,
-                   "note": f"Only a random sample of {len(rows)} of {population} rows is labelled; results are estimates."}
+                   "sample_note": f"Only a random sample of {len(rows)} of {population} rows is labelled; results are estimates."}
     return json.dumps(result)
 
 
@@ -219,6 +222,9 @@ async def get_row_labeling_job(job_id: str) -> str:
     result = {"job_id": job_id, "status": job["status"], "labelled": len(job["results"]), "total": job["total"]}
     if job.get("last_error"):
         result["last_error"] = job["last_error"]
+    if job["status"] == "running":
+        result["note"] = ("Still running in the background. Tell the user the progress and to ask again later; "
+                          "do not call this tool again in this reply.")
     if job["status"] == "done":
         counts = Counter(label or "(not labelled)" for _, label, _, _, _ in job["results"])
         result["counts"] = dict(counts.most_common())
