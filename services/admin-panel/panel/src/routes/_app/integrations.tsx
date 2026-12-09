@@ -1,8 +1,7 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import { AccessDenied, PermissionsUnavailable } from '@/components/shared';
 import { IntegrationsPanel } from '@/components/users/IntegrationsPanel';
 import { LocalModels } from '@/components/semantic/LocalModels';
-import { LocalQueue } from '@/components/semantic/LocalQueue';
 import { SettingsSection } from '@/components/users/SettingsSection';
 import { SmtpTest } from '@/components/users/SmtpTest';
 import { SystemCapabilities } from '@/constants';
@@ -17,7 +16,7 @@ function IntegrationsRoute() {
     <h1 className="text-xl font-medium">Integrasi</h1>
     <IntegrationsPanel />
     <LocalModels canManage={hasCapability(SystemCapabilities.MANAGE_CONFIGS)} />
-    <LocalQueue canManage={hasCapability(SystemCapabilities.MANAGE_CONFIGS)} />
+    <p className="text-sm text-(--cui-color-text-muted)">Pekerjaan yang sedang dan akan berjalan di model lokal ada di menu <Link to="/queue" className="font-medium text-(--cui-color-text-link) underline">Antrean model</Link>.</p>
     <SettingsSection name="batch_model" title="Pelabelan baris massal"
       description={<div className="flex flex-col gap-2">
         <p>Pengguna dapat meminta asisten mengelompokkan ribuan baris dari ClickHouse, misalnya &ldquo;kelompokkan keluhan pelanggan bulan ini berdasarkan sentimen&rdquo;. Hasilnya dapat diunduh sebagai CSV.</p>

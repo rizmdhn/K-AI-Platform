@@ -1,7 +1,8 @@
 """One queue for the local model: semantic and metadata draft jobs run one at a time, later requests wait in order.
 
-Every admin sees the same queue (Admin Panel → Integrasi → Model AI lokal). Bulk row labelling from chat stays
-outside it, so a chat user never waits behind an hours-long draft job.
+Every admin sees the same queue (Admin Panel → Antrean model). Bulk row labelling from chat and the OpenMetadata
+draft worker stay outside it (a chat user never waits behind an hours-long draft job; the worker is another
+container); the page lists them beside the queue.
 ponytail: the queue lives in process memory like the job state; an MCP restart drops waiting entries (saved drafts
 stay). Persist it in kai-metadata if restarts during long queues become a problem.
 """
@@ -106,7 +107,15 @@ async def queue_request(request):
         entry_id = request.query_params.get("id", "")
         if not cancel(entry_id):
             return JSONResponse({"message": "Job tidak ditemukan di antrean."}, status_code=400)
-    return JSONResponse(state(), headers={"Cache-Control": "no-store"})
+    return JSONResponse({**state(), "outside": await asyncio.to_thread(outside)}, headers={"Cache-Control": "no-store"})
+
+
+def outside():
+    """Local-model work that does not wait in this queue: the OpenMetadata draft worker and labelling from chat."""
+    import batch_jobs
+    import metadata_catalog
+
+    return {"catalog": metadata_catalog.draft_status(), "labelling": batch_jobs.active()}
 
 
 if __name__ == "__main__":

@@ -521,14 +521,54 @@ PII_NAME = re.compile(r"(^|_)(nik|ktp|no_?ktp|npwp|no_?kk|kartu_?keluarga|no_?hp
                       r"email|e_?mail|alamat|address|tgl_?lahir|tanggal_?lahir|tempat_?lahir|birth_?date|dob|rekening|"
                       r"no_?rek|account_?(no|number)|paspor|passport|ibu_?kandung|nama_?(lengkap|pelanggan|penumpang|"
                       r"nasabah|pegawai|karyawan|pemilik))($|_)", re.I)
-FINDING_KINDS = ("column_not_in_catalog", "column_gone", "table_not_in_catalog", "pii_untagged", "no_description")
+FINDING_KINDS = ("column_not_in_catalog", "column_gone", "table_not_in_catalog", "table_gone", "comment_not_in_catalog",
+                 "pii_untagged", "no_description")
+MATCH_PARTS = ("described", "undescribed", "missing", "gone")
 _findings = {}  # database -> {"checked_at", "counts"}; shared by every admin, feeds the dashboard line
 
 
-def findings(tables, assets, fields, catalog_on):
+def catalog_tables(catalog, database):
+    """{table: view} of one ClickHouse database in the catalog snapshot."""
+    return {name: view for (db, name), view in catalog.items() if db == database}
+
+
+def gone_tables(tables, catalog_views):
+    """Catalog tables the admin's ClickHouse account does not see: dropped, renamed, or not granted to that account.
+    Nothing when the ClickHouse read hit its table cap, since the unread tables would look gone."""
+    if len(tables) >= drafts.MAX_TABLES:
+        return {}
+    names = {t["name"] for t in tables}
+    return {name: view for name, view in catalog_views.items() if name not in names}
+
+
+def catalog_match(tables, catalog_views):
+    """How ClickHouse lines up with the catalog, for the panel's bars: tables and columns that are described in the
+    catalog, recorded without a description, missing from the catalog, or recorded but gone from ClickHouse."""
+    count = {level: dict.fromkeys(MATCH_PARTS, 0) for level in ("tables", "columns")}
+    for t in tables:
+        if not t.get("in_catalog"):
+            count["tables"]["missing"] += 1
+            count["columns"]["missing"] += len(t["columns"])
+            continue
+        count["tables"]["described" if t.get("catalog_description") else "undescribed"] += 1
+        known = set(t.get("catalog_columns") or [])
+        for c in t["columns"]:
+            count["columns"]["missing" if c["name"] not in known else "described" if c.get("catalog_description") else "undescribed"] += 1
+        count["columns"]["gone"] += len(known - {c["name"] for c in t["columns"]})
+    for view in gone_tables(tables, catalog_views).values():
+        count["tables"]["gone"] += 1
+        count["columns"]["gone"] += len(view.get("column_names") or [])
+    return count
+
+
+def findings(tables, assets, fields, catalog_on, catalog_views=None, database=""):
     """[(kind, table, column, detail)] from ClickHouse vs the catalog snapshot and K-AI recommendations."""
     pii = next((f for f in fields if f["id"] == "pii" or f["key"] == "pii"), None)
     out = []
+    if catalog_on:
+        out += [("table_gone", {"name": name, "ref": f"{database}.{name}"}, None,
+                 "Tercatat di katalog, tetapi tidak ada di ClickHouse atau tidak dapat dibaca akun ClickHouse Anda.")
+                for name in sorted(gone_tables(tables, catalog_views or {}))]
     for t in tables:
         if catalog_on and not t.get("in_catalog"):
             out.append(("table_not_in_catalog", t, None, "Tabel ada di ClickHouse, belum tercatat di katalog."))
@@ -538,6 +578,10 @@ def findings(tables, assets, fields, catalog_on):
                     for c in t["columns"] if c["name"] not in known]
             out += [("column_gone", t, name, "Tercatat di katalog, tetapi sudah tidak ada di ClickHouse.")
                     for name in sorted(known - ch)]
+            if (t.get("comment") or "").strip() and not t.get("catalog_description"):
+                out.append(("comment_not_in_catalog", t, None, f"Komentar ClickHouse: {t['comment'].strip()[:200]}"))
+            out += [("comment_not_in_catalog", t, c["name"], f"Komentar ClickHouse: {c['comment'].strip()[:200]}")
+                    for c in t["columns"] if c["name"] in known and (c.get("comment") or "").strip() and not c.get("catalog_description")]
         if not _existing(t):
             out.append(("no_description", t, None, "Tabel belum punya deskripsi di katalog maupun komentar ClickHouse."))
         verified = (((assets.get(t["ref"]) or {}).get("verified") or {}).get("columns") or {})
@@ -556,8 +600,11 @@ def findings(tables, assets, fields, catalog_on):
 async def _check(admin, database):
     tables = await _tables(admin, database)
     assets = await asyncio.to_thread(_assets, database)
-    found = findings(tables, assets, active_fields(), openmetadata.status()["configured"])
-    _findings[database] = {"checked_at": drafts._now(), "counts": {k: sum(f[0] == k for f in found) for k in FINDING_KINDS}}
+    catalog_on = openmetadata.status()["configured"]
+    views = catalog_tables(await openmetadata.snapshot(), database) if catalog_on else {}
+    found = findings(tables, assets, active_fields(), catalog_on, views, database)
+    _findings[database] = {"checked_at": drafts._now(), "counts": {k: sum(f[0] == k for f in found) for k in FINDING_KINDS},
+                           "match": catalog_match(tables, views) if catalog_on else None}
     return found
 
 
@@ -779,15 +826,42 @@ async def findings_request(request):
         return _json({"message": "Temuan tidak dapat dihitung. Silakan coba lagi."}, 503)
 
 
+def draft_status(env=os.environ):
+    """The OpenMetadata draft worker (Integrasi → Draf metadata otomatis): on/off, scan in progress, last scan, tables
+    sent so far.
+    Counts only; a database error leaves last/sent_tables empty rather than failing the catalog status."""
+    settings = integration_settings.current(env)
+    try:
+        hours = int(settings.get("KAI_CATALOG_SCAN_HOURS") or 24)
+    except ValueError:
+        hours = 24
+    out = {"configured": bool(settings.get("KAI_OPENMETADATA_URL", "").strip()),
+           "enabled": settings.get("KAI_CATALOG_ENABLED", "").strip().lower() == "true", "scan_hours": hours,
+           "last": None, "running": None, "sent_tables": None}
+    if not env.get("KAI_CATALOG_DSN"):
+        return out
+    try:
+        row = integration_settings.read_row(env, "catalog_scan")
+        with integration_settings._connect(env) as connection:
+            sent = connection.execute("SELECT count(*) FROM kai.catalog_assets WHERE source_type='clickhouse' "
+                                      "AND extractor_version='catalog-om-v1'").fetchone()[0]
+        scan = (row[0] if row else None) or {}
+        out.update(last=scan.get("last"), running=scan.get("running"), sent_tables=sent)
+    except Exception:
+        pass
+    return out
+
+
 async def catalog_request(request):
-    """Catalog sync state; POST syncs now (one pass over the catalog)."""
+    """Catalog sync state plus the draft worker's; POST syncs now (one pass over the catalog)."""
     if not _authorized(request):
         return _json({"message": "Unauthorized."}, 401)
     if request.method == "POST":
         result = await openmetadata.sync_now()
         _cache.clear()
-        return _json(result)
-    return _json(openmetadata.status())
+    else:
+        result = openmetadata.status()
+    return _json({**result, "drafts": await asyncio.to_thread(draft_status)})
 
 
 def register_metadata_routes(mcp):

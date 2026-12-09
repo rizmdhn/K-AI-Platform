@@ -102,4 +102,12 @@ SELECT NOT EXISTS (
     \ir migrations/014_metadata_fields.sql
     INSERT INTO kai.schema_migrations (version) VALUES ('014_metadata_fields');
 \endif
+
+SELECT NOT EXISTS (
+    SELECT 1 FROM kai.schema_migrations WHERE version = '015_catalog_scan_status'
+) AS apply_catalog_scan_status \gset
+\if :apply_catalog_scan_status
+    \ir migrations/015_catalog_scan_status.sql
+    INSERT INTO kai.schema_migrations (version) VALUES ('015_catalog_scan_status');
+\endif
 COMMIT;

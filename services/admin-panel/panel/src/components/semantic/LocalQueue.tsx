@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@clickhouse/click-ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LocalQueueRecent, LocalQueueState } from '@/server/kaiAccounts';
+import type { CatalogDrafts, LocalQueueRecent, LocalQueueState } from '@/server/kaiAccounts';
 import { cancelLocalQueueFn, localQueueFn } from '@/server/kaiAccounts';
 import { Notice, errorText } from '../users/AccountFields';
 import { QUEUE, duration } from './DraftJob';
@@ -10,9 +10,32 @@ const whole = new Intl.NumberFormat('id-ID');
 const KEY = ['kaiLocalQueue'];
 const at = (iso: string | null) => (iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
 const RECENT: Record<LocalQueueRecent['status'], keyof typeof QUEUE> = { done: 'done', failed: 'failed', cancelled: 'cancelled' };
+const LATE_MS = 2 * 3600 * 1000;
+const late = (iso: string) => Date.now() - new Date(iso).getTime() > LATE_MS;
+function scanning(state: LocalQueueState | undefined): boolean {
+  const run = state?.outside?.catalog.running;
+  return !!run && !late(run.updated_at);
+}
+/** The OpenMetadata draft worker (Integrasi → Draf metadata otomatis), as one sentence starting lowercase; its suggestions are reviewed by the DBA in OpenMetadata. */
+export function draftText(d: CatalogDrafts): { text: string; warn: boolean } {
+  if (!d.enabled) return { text: 'nonaktif. Aktifkan di Integrasi → OpenMetadata.', warn: false };
+  const total = d.sent_tables === null ? '' : ` Total ${whole.format(d.sent_tables)} tabel sudah dikirim; DBA menerima atau menolaknya di OpenMetadata.`;
+  const run = d.running;
+  if (run && !late(run.updated_at)) {
+    return { text: `sedang scan sejak ${at(run.started_at)}, ${whole.format(run.tables_done)} dari maksimal ${whole.format(run.limit)} tabel.${total}`, warn: false };
+  }
+  if (run) return { text: `scan sejak ${at(run.started_at)} berhenti tanpa selesai; periksa container metadata-worker.${total}`, warn: true };
+  const last = d.last;
+  if (!last) return { text: 'aktif, menunggu scan pertama.', warn: false };
+  const summary = last.ok
+    ? `scan terakhir ${at(last.at)}: ${whole.format(last.drafted)} tabel diberi draf, ${whole.format(last.suggestions)} suggestion terkirim${last.failed ? `, ${whole.format(last.failed)} gagal` : ''}. Scan berikutnya sekitar ${at(last.next_at)}.`
+    : `scan terakhir ${at(last.at)} gagal (${last.error ?? 'tanpa keterangan'}). Dicoba lagi sekitar ${at(last.next_at)}.`;
+  const stale = late(last.next_at) ? ' Scan berikutnya terlambat; periksa container metadata-worker.' : '';
+  return { text: `${summary}${total}${stale}`, warn: !last.ok || !!stale };
+}
 function useQueue() {
   return useQuery({ queryKey: KEY, queryFn: () => localQueueFn(), retry: false,
-    refetchInterval: query => (query.state.data?.running || query.state.data?.waiting.length ? 5000 : 30000) });
+    refetchInterval: query => (query.state.data?.running || query.state.data?.waiting.length || query.state.data?.outside?.labelling.length || scanning(query.state.data) ? 5000 : 30000) });
 }
 const Pill = ({ status }: { status: keyof typeof QUEUE }) =>
   <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium ${QUEUE[status].pill}`}>{QUEUE[status].label}</span>;
@@ -49,10 +72,10 @@ export function LocalQueue({ canManage }: { canManage: boolean }) {
     }
   }
   const state = query.data;
-  return <section aria-label="Antrean model lokal" className="flex flex-col gap-3 rounded-md border border-(--cui-color-stroke-default) p-3">
+  return <section aria-label="Antrean draf" className="flex flex-col gap-3 rounded-md border border-(--cui-color-stroke-default) p-3">
     <div className="flex flex-col gap-1">
-      <h2 className="font-medium">Antrean model lokal</h2>
-      <p className="text-sm text-(--cui-color-text-muted)">Model lokal menjalankan satu job dalam satu waktu. Job berikutnya menunggu sesuai urutan pengajuan dan dimulai otomatis. Pelabelan baris dari chat tidak masuk antrean ini.</p>
+      <h2 className="font-medium">Antrean draf</h2>
+      <p className="text-sm text-(--cui-color-text-muted)">Draf semantic layer dan draf metadata berjalan satu job dalam satu waktu. Job berikutnya menunggu sesuai urutan pengajuan dan dimulai otomatis.</p>
     </div>
     {query.isError && <Notice tone="error">{errorText(query.error, 'Antrean tidak dapat dimuat.')}</Notice>}
     {query.isPending && <p className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
@@ -93,14 +116,49 @@ export function LocalQueue({ canManage }: { canManage: boolean }) {
     {error && <Notice tone="error">{error}</Notice>}
   </section>;
 }
+/** Local-model work outside the queue: it shares the CPU, so a queued job runs slower while these run. */
+export function OutsideQueue() {
+  const query = useQueue();
+  const outside = query.data?.outside;
+  const draft = outside?.catalog.configured ? draftText(outside.catalog) : null;
+  return <section aria-label="Di luar antrean" className="flex flex-col gap-3 rounded-md border border-(--cui-color-stroke-default) p-3">
+    <div className="flex flex-col gap-1">
+      <h2 className="font-medium">Di luar antrean</h2>
+      <p className="text-sm text-(--cui-color-text-muted)">Pekerjaan berikut memakai model lokal yang sama tetapi tidak menunggu antrean. Saat berjalan bersamaan, semua pekerjaan berbagi CPU sehingga job di antrean menjadi lebih lambat.</p>
+    </div>
+    {query.isPending && <p className="text-sm text-(--cui-color-text-muted)">Memuat…</p>}
+    {query.data && !outside && <p className="text-sm text-(--cui-color-text-muted)">Status pekerjaan di luar antrean belum tersedia di server ini.</p>}
+    {outside && <>
+      <div className="flex flex-col gap-1 text-sm">
+        <h3 className="font-medium">Draf otomatis ke OpenMetadata</h3>
+        <p className={draft?.warn ? 'text-(--cui-color-feedback-warning-fg)' : 'text-(--cui-color-text-muted)'}>{draft ? draft.text.charAt(0).toUpperCase() + draft.text.slice(1) : 'OpenMetadata belum terhubung (atur di Integrasi).'}</p>
+      </div>
+      <div className="flex flex-col gap-1 text-sm">
+        <h3 className="font-medium">Pelabelan baris dari chat</h3>
+        {!outside.labelling.length && <p className="text-(--cui-color-text-muted)">Tidak ada pelabelan yang sedang berjalan.</p>}
+        {outside.labelling.map((job, i) => <div key={`${job.started_at}-${i}`} className="flex flex-wrap items-center gap-3">
+          <span className="text-(--cui-color-text-muted)">Mulai {at(job.started_at)}</span>
+          <progress className="h-2 min-w-32 flex-1 accent-(--cui-color-accent-default)" max={Math.max(job.total, 1)} value={job.labelled} aria-label={`Progres pelabelan ${i + 1}`} />
+          <span className="tabular-nums">{whole.format(job.labelled)} / {whole.format(job.total)} baris</span>
+        </div>)}
+      </div>
+    </>}
+  </section>;
+}
 /** One dashboard line while the local model is busy; hidden when idle. */
 export function QueueLine() {
   const state = useQueue().data;
-  if (!state?.running && !state?.waiting.length) return null;
-  const running = state.running ? `${state.running.label} sedang berjalan (${state.running.databases.join(', ')})` : 'Tidak ada job yang berjalan';
-  const waiting = state.waiting.length ? `, ${whole.format(state.waiting.length)} job menunggu` : '';
+  if (!state) return null;
+  const labelling = state.outside?.labelling.length ?? 0;
+  if (!state.running && !state.waiting.length && !labelling && !scanning(state)) return null;
+  const parts = [
+    state.running ? `${state.running.label} sedang berjalan (${state.running.databases.join(', ')})` : '',
+    state.waiting.length ? `${whole.format(state.waiting.length)} job menunggu` : '',
+    scanning(state) ? 'draf otomatis OpenMetadata sedang scan' : '',
+    labelling ? `${whole.format(labelling)} pelabelan dari chat berjalan` : '',
+  ].filter(Boolean);
   return <section aria-label="Antrean model lokal" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-l-4 border-(--cui-color-accent-info) px-4 py-3 text-sm">
-    <span><b className="font-medium">Model lokal:</b> {running}{waiting}.</span>
-    <Link to="/integrations" className="font-medium text-(--cui-color-text-link) underline">Lihat antrean</Link>
+    <span><b className="font-medium">Model lokal:</b> {parts.join(', ')}.</span>
+    <Link to="/queue" className="font-medium text-(--cui-color-text-link) underline">Lihat antrean</Link>
   </section>;
 }

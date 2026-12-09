@@ -97,6 +97,22 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "KAI_OPENMETADATA_TOKEN"):
             catalog.config({"KAI_CATALOG_DSN": "host=/run/x", "KAI_OPENMETADATA_URL": "https://om.example"})
 
+    def test_scan_summary_holds_counts_and_next_run_only(self):
+        done = catalog.result(0, 3600, {"drafted": 2, "suggestions": 5, "failed": 1})
+        self.assertEqual(done, {"at": "1970-01-01T00:00:00Z", "next_at": "1970-01-01T01:00:00Z", "ok": True, "error": None,
+                                "drafted": 2, "suggestions": 5, "failed": 1})
+        failed = catalog.result(0, 60, error="OpenMetadataError 401")
+        self.assertEqual((failed["ok"], failed["suggestions"], failed["next_at"]), (False, 0, "1970-01-01T00:01:00Z"))
+        catalog.report("", {"last": done})  # no catalog database: nothing to store, no error
+
+    def test_progress_is_reported_per_table_sent_to_the_model(self):
+        seen = []
+        ask = lambda body: json.dumps({"description": "Pesanan."})
+        catalog.scan(cfg(FakeOM([table()])), FakeState(), ask, progress=lambda c: seen.append(dict(c)))
+        self.assertEqual(seen, [{"drafted": 1, "suggestions": 1, "failed": 0}])
+        progress = catalog.running(0, 50, seen[0])
+        self.assertEqual((progress["started_at"], progress["limit"], progress["tables_done"]), ("1970-01-01T00:00:00Z", 50, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

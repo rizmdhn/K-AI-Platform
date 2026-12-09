@@ -76,6 +76,12 @@ class BatchJobTests(unittest.TestCase):
                                 (Request(job_id, exp, "0" * 64), 403), (Request(job_id, 1, sig), 403)):
             self.assertEqual(asyncio.run(batch_jobs.download_request(request)).status_code, status)
 
+    def test_admin_view_of_running_jobs_hides_owner_task_and_rows(self):
+        batch_jobs._jobs["a"] = {"owner": "o" * 24, "task": "rahasia", "status": "running", "created": 0, "total": 10,
+                                 "results": [1, 2], "_rows": [("1", "teks")]}
+        batch_jobs._jobs["b"] = {"status": "done", "created": 0, "total": 5, "results": []}
+        self.assertEqual(batch_jobs.active(), [{"started_at": "1970-01-01T00:00:00Z", "labelled": 2, "total": 10}])
+
     def test_another_user_cannot_read_the_job(self):
         job_id, _ = self.run_job()
         with as_user(OTHER), self.assertRaises(GatewayError) as caught:

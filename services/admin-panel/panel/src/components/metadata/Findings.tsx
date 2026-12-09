@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@clickhouse/click-ui';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Finding, FindingKind, MetadataDatabase, PageSize } from '@/server/kaiAccounts';
@@ -6,18 +6,21 @@ import type * as t from '@/types';
 import { Notice, Select, errorText } from '../users/AccountFields';
 import { checkMetadataFindingsFn, metadataFindingsFn } from '@/server/kaiAccounts';
 import { DataTable } from '@/components/shared';
+import { Match } from './Match';
 const whole = new Intl.NumberFormat('id-ID');
 export const FINDING: Record<FindingKind, { label: string; action: string }> = {
   column_not_in_catalog: { label: 'Kolom belum di katalog', action: 'Minta tim katalog menambahkan kolom ini.' },
   column_gone: { label: 'Kolom hilang dari ClickHouse', action: 'Minta tim katalog menghapus atau menandai kolom ini.' },
   table_not_in_catalog: { label: 'Tabel belum di katalog', action: 'Minta tim katalog mendaftarkan tabel ini.' },
+  table_gone: { label: 'Tabel hilang dari ClickHouse', action: 'Pastikan tabel memang dihapus, lalu minta tim katalog menghapus atau menandainya.' },
+  comment_not_in_catalog: { label: 'Komentar ClickHouse belum di katalog', action: 'Minta tim katalog menyalin komentar ini sebagai deskripsi.' },
   pii_untagged: { label: 'Kemungkinan PII tanpa tag', action: 'Periksa kolom; bila benar data pribadi, beri tag PII di katalog.' },
   no_description: { label: 'Tabel tanpa deskripsi', action: 'Buat draf AI lalu kirim rekomendasinya ke katalog.' },
 };
 export const KINDS = Object.keys(FINDING) as FindingKind[];
 const COLUMNS: t.DataTableColumn<Finding>[] = [
   { key: 'kind', label: 'Temuan', render: r => <span className="whitespace-nowrap font-medium">{FINDING[r.kind].label}</span> },
-  { key: 'table', label: 'Tabel / kolom', render: r => <span className="font-mono text-sm">{r.table}{r.column ? <span className="text-(--cui-color-text-muted)">.{r.column}</span> : null}</span> },
+  { key: 'table', label: 'Tabel / kolom', render: r => <span className="break-all font-mono text-sm">{r.table}{r.column ? <span className="text-(--cui-color-text-muted)">.{r.column}</span> : null}</span> },
   { key: 'detail', label: 'Keterangan', render: r => <div className="min-w-56 max-w-md text-sm">{r.detail}<div className="text-xs text-(--cui-color-text-muted)">{FINDING[r.kind].action}</div></div> },
 ];
 /** What the AI found per database, for the data team to act on in the catalog; K-AI never applies it itself. */
@@ -31,7 +34,13 @@ export function Findings({ databases }: { databases: MetadataDatabase[] }) {
     queryFn: () => metadataFindingsFn({ data: { database, ...(kind ? { kind } : {}), ...view } }) });
   const data = query.data?.database === database ? query.data : undefined;
   const all = data ? KINDS.reduce((n, k) => n + data.counts[k], 0) : 0;
+  const list = useRef<HTMLDivElement>(null);
   const pick = (next: FindingKind | undefined) => { setKind(next); setView(v => ({ ...v, page: 1 })); };
+  const show = (next: FindingKind) => {
+    pick(next);
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    list.current?.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' });
+  };
   async function checkAll() {
     setBusy(true); setError(''); setDone('');
     try {
@@ -55,7 +64,8 @@ export function Findings({ databases }: { databases: MetadataDatabase[] }) {
     </div>
     {data && !data.catalog.configured && <Notice tone="info">Katalog belum terhubung sehingga perbedaan dengan katalog belum dapat diperiksa. Yang tampil hanya kemungkinan PII dan tabel tanpa deskripsi.</Notice>}
     {data?.catalog.ok === false && <Notice tone="warning">Sinkron katalog terakhir gagal; temuan menggunakan salinan katalog sebelumnya.</Notice>}
-    <div role="group" aria-label="Saring jenis temuan" className="flex flex-wrap gap-1">
+    {data?.match && <Match match={data.match} onPick={show} />}
+    <div ref={list} role="group" aria-label="Saring jenis temuan" className="flex scroll-mt-4 flex-wrap gap-1">
       <Button type={kind ? 'secondary' : 'primary'} label={`Semua (${whole.format(all)})`} onClick={() => pick(undefined)} />
       {KINDS.map(k => <Button key={k} type={kind === k ? 'primary' : 'secondary'} label={`${FINDING[k].label} (${whole.format(data?.counts[k] ?? 0)})`} onClick={() => pick(k)} />)}
     </div>

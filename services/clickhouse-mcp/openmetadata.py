@@ -149,11 +149,15 @@ def reset_cache():
     _cache.update(at=None, data={}, synced_at=None, ok=None, tables=0, error=None)
 
 
-def _hours():
+def _settings():
     import integration_settings  # lazy: it imports this module
 
+    return integration_settings.current()
+
+
+def _hours(settings=None):
     try:
-        return max(1, min(168, int(integration_settings.current().get("KAI_CATALOG_SYNC_HOURS") or SYNC_HOURS)))
+        return max(1, min(168, int((settings or _settings()).get("KAI_CATALOG_SYNC_HOURS") or SYNC_HOURS)))
     except ValueError:
         return SYNC_HOURS
 
@@ -182,9 +186,12 @@ async def sync_now():
 
 
 def status():
-    """Catalog sync state for the panel (no metadata values)."""
-    return {"configured": _cache["ok"] is not None, "ok": _cache["ok"], "synced_at": _cache["synced_at"],
-            "tables": _cache["tables"], "error": _cache["error"], "every_hours": _hours()}
+    """Catalog sync state for the panel (no metadata values). Configured follows the saved settings, so right
+    after saving the panel offers "Sinkronkan sekarang" instead of reporting the catalog as not connected."""
+    settings = _settings()
+    configured = _cache["ok"] is not None or bool(settings.get("KAI_OPENMETADATA_URL", "").strip())
+    return {"configured": configured, "ok": _cache["ok"], "synced_at": _cache["synced_at"],
+            "tables": _cache["tables"], "error": _cache["error"], "every_hours": _hours(settings)}
 
 
 async def snapshot():

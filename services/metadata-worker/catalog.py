@@ -33,6 +33,40 @@ def log(message):
     print(f"catalog: {message}", flush=True)
 
 
+def _iso(seconds):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(seconds))
+
+
+def result(now, next_in, counts=None, error=None):
+    """Last-scan summary for Admin Panel → Metadata (counts only, never names or values)."""
+    counts = counts or {"drafted": 0, "suggestions": 0, "failed": 0}
+    return {"at": _iso(now), "next_at": _iso(now + next_in), "ok": error is None, "error": error, **counts}
+
+
+def running(started, limit, counts=None):
+    """A scan in progress: tables sent to the model so far out of at most `limit`."""
+    counts = counts or {"drafted": 0, "failed": 0}
+    return {"started_at": _iso(started), "updated_at": _iso(time.time()), "limit": limit,
+            "tables_done": counts["drafted"] + counts["failed"]}
+
+
+def report(dsn, values):
+    """Merges values ({"last": summary} and/or {"running": progress or None}) into the 'catalog_scan' row of
+    kai.integration_settings; a failure only logs."""
+    if not dsn:
+        return
+    try:
+        import psycopg
+
+        with psycopg.connect(dsn, connect_timeout=3, autocommit=True, application_name="kai-catalog-worker") as connection:
+            connection.execute(
+                """INSERT INTO kai.integration_settings(name, config) VALUES('catalog_scan', %s::jsonb)
+                ON CONFLICT(name) DO UPDATE SET config=kai.integration_settings.config || EXCLUDED.config, updated_at=now()""",
+                (json.dumps(values),))
+    except Exception as error:
+        log(f"scan status not saved: {type(error).__name__}")
+
+
 def config(env=os.environ):
     get = lambda name, default="": env.get(name, default).strip()
     required = {name: get(name) for name in ("KAI_CATALOG_DSN", "KAI_OPENMETADATA_URL", "KAI_OPENMETADATA_TOKEN",
@@ -124,8 +158,9 @@ class State:
         self.connection.close()
 
 
-def scan(cfg, state, ask, stop=threading.Event()):
-    """One pass over the OpenMetadata service; returns counts. Bounded by max_tables model calls."""
+def scan(cfg, state, ask, stop=threading.Event(), progress=lambda counts: None):
+    """One pass over the OpenMetadata service; returns counts. Bounded by max_tables model calls.
+    progress(counts) runs after each table sent to the model, for the Admin Panel."""
     counts = {"drafted": 0, "suggestions": 0, "failed": 0}
     for table in cfg["om"].tables(cfg["service"]):
         if stop.is_set() or counts["drafted"] + counts["failed"] >= cfg["max_tables"]:
@@ -153,6 +188,7 @@ def scan(cfg, state, ask, stop=threading.Event()):
         if sent:
             state.record(fqn, version, proposal, cfg["model"][1])  # never re-send what the DBA already has
         counts["suggestions"] += sent
+        progress(counts)
     return counts
 
 
@@ -175,13 +211,21 @@ def main():
                     last_scan = time.monotonic()
                     if not supports_suggestions(cfg["om"].version()):
                         log("OpenMetadata has no suggestions API (needs 1.3+); nothing sent")
+                        report(cfg["dsn"], {"last": result(time.time(), cfg["scan_seconds"],
+                                                           error="OpenMetadata belum mendukung suggestion (perlu versi 1.3 atau lebih baru)")})
                     else:
                         store = State(cfg["dsn"])
-                        counts = scan(cfg, store, lambda body: chat(cfg["model"], body), stop)
+                        started = time.time()
+                        tick = lambda counts: report(cfg["dsn"], {"running": running(started, cfg["max_tables"], counts)})
+                        tick(None)
+                        counts = scan(cfg, store, lambda body: chat(cfg["model"], body), stop, tick)
                         log("scan done: {drafted} table(s) drafted, {suggestions} suggestion(s) sent, {failed} failed".format(**counts))
+                        report(cfg["dsn"], {"last": result(time.time(), cfg["scan_seconds"], counts), "running": None})
         except Exception as error:  # settings, OpenMetadata, PostgreSQL or network; retried later
             state = "error"
-            log(f"scan failed: {type(error).__name__} {error if isinstance(error, (OpenMetadataError, ValueError)) else ''}".strip())
+            detail = f"{type(error).__name__} {error if isinstance(error, (OpenMetadataError, ValueError)) else ''}".strip()
+            log(f"scan failed: {detail}")
+            report(os.environ.get("KAI_CATALOG_DSN"), {"last": result(time.time(), 60, error=detail[:300]), "running": None})
         finally:
             if store:
                 store.close()

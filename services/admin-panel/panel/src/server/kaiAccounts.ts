@@ -247,7 +247,11 @@ export interface LocalQueueWaiting extends LocalQueueJob { id: string; queued_at
 export interface LocalQueueRecent extends LocalQueueJob {
   status: 'done' | 'failed' | 'cancelled'; started_at: string | null; finished_at: string | null; drafts_saved: number; message: string | null;
 }
-export interface LocalQueueState { running: LocalQueueRunning | null; waiting: LocalQueueWaiting[]; recent: LocalQueueRecent[] }
+/** Labelling from chat in progress (no owner, task or rows). */
+export interface LabellingJob { started_at: string; labelled: number; total: number }
+/** Local-model work that does not wait in the queue. */
+export interface LocalQueueOutside { catalog: CatalogDrafts; labelling: LabellingJob[] }
+export interface LocalQueueState { running: LocalQueueRunning | null; waiting: LocalQueueWaiting[]; recent: LocalQueueRecent[]; outside?: LocalQueueOutside }
 export const localQueueFn = createServerFn({ method: 'GET' })
   .handler(async (): Promise<LocalQueueState> => call('/api/admin/users/kai-local-queue', SystemCapabilities.READ_CONFIGS));
 export const cancelLocalQueueFn = createServerFn({ method: 'POST' }).inputValidator(z.object({ id: z.string().regex(/^[0-9a-f]{32}$/) }).strict())
@@ -343,12 +347,20 @@ export interface DraftApi {
 }
 
 // Findings the AI reports to the data team (schema drift, likely PII without a tag, no description), and catalog sync.
-export type FindingKind = 'column_not_in_catalog' | 'column_gone' | 'table_not_in_catalog' | 'pii_untagged' | 'no_description';
-export interface CatalogStatus { configured: boolean; ok: boolean | null; synced_at: string | null; tables: number; error: string | null; every_hours: number }
+export type FindingKind = 'column_not_in_catalog' | 'column_gone' | 'table_not_in_catalog' | 'table_gone' | 'comment_not_in_catalog' | 'pii_untagged' | 'no_description';
+export type MatchPart = 'described' | 'undescribed' | 'missing' | 'gone';
+/** ClickHouse vs the catalog for one database; null when no catalog is connected. */
+export interface CatalogMatch { tables: Record<MatchPart, number>; columns: Record<MatchPart, number> }
+/** Last scan of the OpenMetadata draft worker (counts only). */
+export interface CatalogScan { at: string; next_at: string; ok: boolean; error: string | null; drafted: number; suggestions: number; failed: number }
+/** A worker scan in progress: tables sent to the model so far, out of at most `limit`. */
+export interface CatalogScanRunning { started_at: string; updated_at: string; limit: number; tables_done: number }
+export interface CatalogDrafts { configured: boolean; enabled: boolean; scan_hours: number; last: CatalogScan | null; running: CatalogScanRunning | null; sent_tables: number | null }
+export interface CatalogStatus { configured: boolean; ok: boolean | null; synced_at: string | null; tables: number; error: string | null; every_hours: number; drafts?: CatalogDrafts }
 export interface Finding { kind: FindingKind; table: string; ref: string; column: string | null; detail: string }
 export interface FindingsSummary { databases: number; total: number; counts: Record<FindingKind, number>; checked_at: string | null }
-export interface FindingsPage { database: string; findings: Finding[]; total: number; checked_at: string; counts: Record<FindingKind, number>; catalog: CatalogStatus }
-const findingKind = z.enum(['column_not_in_catalog', 'column_gone', 'table_not_in_catalog', 'pii_untagged', 'no_description']);
+export interface FindingsPage { database: string; findings: Finding[]; total: number; checked_at: string; counts: Record<FindingKind, number>; match: CatalogMatch | null; catalog: CatalogStatus }
+const findingKind = z.enum(['column_not_in_catalog', 'column_gone', 'table_not_in_catalog', 'table_gone', 'comment_not_in_catalog', 'pii_untagged', 'no_description']);
 export const metadataFindingsFn = createServerFn({ method: 'GET' })
   .inputValidator(z.object({ database: z.string().min(1).max(128), kind: findingKind.optional(), page: z.number().int().min(1).max(100000).optional(), size: pageSize.optional() }).strict())
   .handler(async ({ data }): Promise<FindingsPage> => call(`/api/admin/users/kai-metadata/findings?${search(data)}`, SystemCapabilities.READ_CONFIGS));

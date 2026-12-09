@@ -17,6 +17,7 @@ import { Route as AppSemanticRouteImport } from './routes/_app/semantic'
 import { Route as AppMetadataRouteImport } from './routes/_app/metadata'
 import { Route as AppAuditRouteImport } from './routes/_app/audit'
 import { Route as AppIntegrationsRouteImport } from './routes/_app/integrations'
+import { Route as AppQueueRouteImport } from './routes/_app/queue'
 import { Route as AppHelpRouteImport } from './routes/_app/help'
 import { Route as AppGrantsRouteImport } from './routes/_app/grants'
 import { Route as AppAccessRouteImport } from './routes/_app/access'
@@ -62,6 +63,11 @@ const AppIntegrationsRoute = AppIntegrationsRouteImport.update({
   path: '/integrations',
   getParentRoute: () => AppRoute,
 } as any)
+const AppQueueRoute = AppQueueRouteImport.update({
+  id: '/queue',
+  path: '/queue',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppHelpRoute = AppHelpRouteImport.update({
   id: '/help',
   path: '/help',
@@ -96,6 +102,7 @@ export interface FileRoutesByFullPath {
   '/help': typeof AppHelpRoute
   '/users': typeof AppUsersRoute
   '/integrations': typeof AppIntegrationsRoute
+  '/queue': typeof AppQueueRoute
   '/semantic': typeof AppSemanticRoute
   '/metadata': typeof AppMetadataRoute
   '/audit': typeof AppAuditRoute
@@ -109,6 +116,7 @@ export interface FileRoutesByTo {
   '/help': typeof AppHelpRoute
   '/users': typeof AppUsersRoute
   '/integrations': typeof AppIntegrationsRoute
+  '/queue': typeof AppQueueRoute
   '/semantic': typeof AppSemanticRoute
   '/metadata': typeof AppMetadataRoute
   '/audit': typeof AppAuditRoute
@@ -125,6 +133,7 @@ export interface FileRoutesById {
   '/_app/help': typeof AppHelpRoute
   '/_app/users': typeof AppUsersRoute
   '/_app/integrations': typeof AppIntegrationsRoute
+  '/_app/queue': typeof AppQueueRoute
   '/_app/semantic': typeof AppSemanticRoute
   '/_app/metadata': typeof AppMetadataRoute
   '/_app/audit': typeof AppAuditRoute
@@ -142,6 +151,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/users'
     | '/integrations'
+    | '/queue'
     | '/semantic'
     | '/metadata'
     | '/audit'
@@ -155,6 +165,7 @@ export interface FileRouteTypes {
     | '/help'
     | '/users'
     | '/integrations'
+    | '/queue'
     | '/semantic'
     | '/metadata'
     | '/audit'
@@ -170,6 +181,7 @@ export interface FileRouteTypes {
     | '/_app/help'
     | '/_app/users'
     | '/_app/integrations'
+    | '/_app/queue'
     | '/_app/semantic'
     | '/_app/metadata'
     | '/_app/audit'
@@ -219,6 +231,13 @@ declare module '@tanstack/react-router' {
       path: '/integrations'
       fullPath: '/integrations'
       preLoaderRoute: typeof AppIntegrationsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/queue': {
+      id: '/_app/queue'
+      path: '/queue'
+      fullPath: '/queue'
+      preLoaderRoute: typeof AppQueueRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/semantic': {
@@ -286,6 +305,7 @@ interface AppRouteChildren {
   AppHelpRoute: typeof AppHelpRoute
   AppUsersRoute: typeof AppUsersRoute
   AppIntegrationsRoute: typeof AppIntegrationsRoute
+  AppQueueRoute: typeof AppQueueRoute
   AppSemanticRoute: typeof AppSemanticRoute
   AppMetadataRoute: typeof AppMetadataRoute
   AppAuditRoute: typeof AppAuditRoute
@@ -299,6 +319,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHelpRoute: AppHelpRoute,
   AppUsersRoute: AppUsersRoute,
   AppIntegrationsRoute: AppIntegrationsRoute,
+  AppQueueRoute: AppQueueRoute,
   AppSemanticRoute: AppSemanticRoute,
   AppMetadataRoute: AppMetadataRoute,
   AppAuditRoute: AppAuditRoute,

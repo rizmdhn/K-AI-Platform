@@ -65,8 +65,9 @@ class OpenMetadataTests(unittest.TestCase):
         client, service = openmetadata.from_env(self.env)
         tables = list(client.tables(service))
         self.assertEqual([openmetadata.key(t) for t in tables], [("gold", "orders"), ("bronze", "raw")])
-        self.assertEqual(openmetadata.view(tables[0]), {"description": "Pesanan", "columns": {"amount": "Nilai"}, "tags": ["Glossary.Omzet"]})
-        self.assertIsNone(openmetadata.view(tables[1]))
+        self.assertEqual(openmetadata.view(tables[0]), {"description": "Pesanan", "columns": {"amount": "Nilai"}, "tags": ["Glossary.Omzet"],
+                                                       "column_names": ["amount", "region"], "column_tags": {}})
+        self.assertEqual(openmetadata.view(tables[1]), {"column_names": ["x"], "column_tags": {}})  # no description: findings only
 
     def test_suggestion_payload_and_entity_links(self):
         client, _ = openmetadata.from_env(self.env)
@@ -105,6 +106,14 @@ class OpenMetadataTests(unittest.TestCase):
             self.assertIn(("gold", "orders"), asyncio.run(openmetadata.approved_metadata()))
         with mock.patch.dict(openmetadata.os.environ, {}, clear=True):
             self.assertEqual(asyncio.run(openmetadata.approved_metadata()), {})
+
+    def test_saved_settings_count_as_configured_before_the_first_sync(self):
+        openmetadata.reset_cache()
+        with mock.patch.object(openmetadata, "_settings", return_value={"KAI_OPENMETADATA_URL": "https://om.example"}):
+            status = openmetadata.status()
+        self.assertEqual((status["configured"], status["ok"], status["every_hours"]), (True, None, 24))
+        with mock.patch.object(openmetadata, "_settings", return_value={}):
+            self.assertFalse(openmetadata.status()["configured"])
 
     def test_database_summary_counts_description_gaps(self):
         tables = [{"databaseSchema": {"name": "gold"}, "description": "ok", "columns": [{"name": "a"}, {"name": "b", "description": "x"}]},

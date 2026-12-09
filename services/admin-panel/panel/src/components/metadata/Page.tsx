@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { Button } from '@clickhouse/click-ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DraftApi } from '@/server/kaiAccounts';
+import type { CatalogStatus, DraftApi } from '@/server/kaiAccounts';
 import { catalogStatusFn, metadataDatabasesFn, metadataDraftsFn, startMetadataDraftsFn, stopMetadataDraftsFn, syncCatalogFn } from '@/server/kaiAccounts';
 import { SystemCapabilities } from '@/constants';
 import { useCapabilities } from '@/hooks';
 import { Notice, errorText } from '../users/AccountFields';
+import { draftText } from '../semantic/LocalQueue';
 import { DraftJob } from '../semantic/DraftJob';
 import { DraftReview, Overview } from './Overview';
 import { Fields } from './Fields';
@@ -22,6 +23,13 @@ const DRAFTS: DraftApi = {
 };
 const LABELS: Record<MetadataTab, string> = { overview: 'Ringkasan', review: 'Tinjau draf', findings: 'Temuan', ai: 'Buat draf AI', fields: 'Field', export: 'Ekspor' };
 const when = (iso: string) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const SYNC_STATE = { true: 'tersinkron', false: 'sinkronisasi terakhir gagal', null: 'terhubung, belum disinkronkan' } as const;
+function catalogText(s: CatalogStatus | undefined): string {
+  if (!s) return 'Memuat status katalog…';
+  if (!s.configured) return 'Katalog belum terhubung (atur di Integrasi). Deskripsi saat ini hanya berasal dari komentar ClickHouse.';
+  const at = s.synced_at ? ` pada ${when(s.synced_at)}` : '';
+  return `Katalog: ${SYNC_STATE[String(s.ok) as keyof typeof SYNC_STATE]}${at}, ${s.tables.toLocaleString('id-ID')} tabel. Sinkronisasi otomatis setiap ${s.every_hours} jam.`;
+}
 /** The catalog (source of truth) is read on a schedule, never per search; admins can sync it now. */
 function CatalogSync({ canManage }: { canManage: boolean }) {
   const client = useQueryClient();
@@ -40,12 +48,16 @@ function CatalogSync({ canManage }: { canManage: boolean }) {
     }
   }
   const s = query.data;
-  const text = !s ? 'Memuat status katalog…' : !s.configured ? 'Katalog belum terhubung (atur di Integrasi). Deskripsi saat ini hanya berasal dari komentar ClickHouse.'
-    : `Katalog: ${s.ok ? 'tersinkron' : 'sinkronisasi terakhir gagal'}${s.synced_at ? ` pada ${when(s.synced_at)}` : ''}, ${s.tables.toLocaleString('id-ID')} tabel. Sinkronisasi otomatis setiap ${s.every_hours} jam.`;
-  return <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-(--cui-color-stroke-default) px-3 py-2 text-sm">
-    <span className={s?.ok === false ? 'text-(--cui-color-feedback-warning-fg)' : 'text-(--cui-color-text-muted)'}>{text}</span>
-    {canManage && s?.configured && <Button type="secondary" label={busy ? 'Menyinkronkan…' : 'Sinkronkan sekarang'} disabled={busy} onClick={() => void sync()} />}
-    {error && <div className="w-full"><Notice tone="error">{error}</Notice></div>}
+  const text = catalogText(s);
+  const draft = s?.configured && s.drafts ? draftText(s.drafts) : null;
+  const tone = (warn: boolean) => (warn ? 'text-(--cui-color-feedback-warning-fg)' : 'text-(--cui-color-text-muted)');
+  return <div className="flex flex-col gap-2 rounded-md border border-(--cui-color-stroke-default) px-3 py-2 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className={tone(s?.ok === false)}>{text}</span>
+      {canManage && s?.configured && <Button type="secondary" label={busy ? 'Menyinkronkan…' : 'Sinkronkan sekarang'} disabled={busy} onClick={() => void sync()} />}
+    </div>
+    {draft && <p className={`border-t border-(--cui-color-stroke-default) pt-2 ${tone(draft.warn)}`}>Draf otomatis ke OpenMetadata: {draft.text}</p>}
+    {error && <Notice tone="error">{error}</Notice>}
   </div>;
 }
 /** Metadata as its own feature beside the semantic layer: coverage, review, AI drafts, field template, export. */

@@ -24,6 +24,7 @@ const navItems: t.NavItem[] = [
   },
   { labelKey: 'com_nav_grants', path: '/grants', icon: 'lock' },
   { labelKey: 'com_nav_integrations', path: '/integrations', icon: 'plug', capability: SystemCapabilities.READ_CONFIGS },
+  { labelKey: 'com_nav_queue', path: '/queue', icon: 'refresh', capability: SystemCapabilities.READ_CONFIGS },
   { labelKey: 'com_nav_configuration', path: '/configuration', icon: 'settings', capability: SystemCapabilities.READ_CONFIGS },
   { labelKey: 'com_nav_help', path: '/help', icon: 'question' },
 ];

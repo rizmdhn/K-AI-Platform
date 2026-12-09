@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type * as t from '@/types';
 import { Pagination } from './Pagination';
 import { cn } from '@/utils';
@@ -13,6 +14,8 @@ export function DataTable<T>({
   caption, columns, rows, rowKey, total, page, size, sizes = SIZES, onPage, onSize, sort, dir = 'asc', onSort,
   selected, onSelect, onRowClick, activeKey, loading, empty,
 }: t.DataTableProps<T>) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.scrollTo({ top: 0 }); }, [page, size, sort, dir]);
   const pages = Math.max(1, Math.ceil(total / size));
   const keys = rows.map(rowKey);
   const allPicked = !!selected && keys.length > 0 && keys.every(k => selected.has(k));
@@ -39,7 +42,7 @@ export function DataTable<T>({
   const first = total ? (page - 1) * size + 1 : 0;
   return <div className="flex flex-col gap-2">
     {/* Rows scroll inside the box (header stays), so a 100-row page never pushes the pager off screen. */}
-    <div className={cn('max-h-[65vh] overflow-auto rounded-md border border-(--cui-color-stroke-default) transition-opacity', loading && 'opacity-60')}>
+    <div ref={box} className={cn('max-h-[65vh] overflow-auto rounded-md border border-(--cui-color-stroke-default) transition-opacity', loading && 'opacity-60')}>
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="sticky top-0 z-10 bg-(--cui-color-background-muted) text-xs text-(--cui-color-text-muted)"><tr>

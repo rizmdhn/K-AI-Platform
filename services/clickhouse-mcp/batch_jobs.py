@@ -196,6 +196,13 @@ async def start_row_labeling(
     return json.dumps(result)
 
 
+def active():
+    """Running labelling jobs for Admin Panel → Antrean model: progress only, never the owner, task or rows."""
+    return [{"started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(job["created"])),
+             "labelled": len(job["results"]), "total": job["total"]}
+            for job in _jobs.values() if job["status"] == "running"]
+
+
 def _margin_pct(n, population):
     """Worst-case (p=0.5) 95% margin of error of a proportion, with finite population correction."""
     if n <= 0 or n >= population:
