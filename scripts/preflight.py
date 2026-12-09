@@ -70,42 +70,30 @@ def env_checks(env, mode):
     return rows
 
 
-API_UID = 1000  # LibreChat api container user (node)
-EXPRESS = "Vertex AI"  # librechat.yaml custom endpoint: Vertex express API key through vertex-proxy (default)
+PROXY_UID = 10001  # vertex-proxy container user; the only container that sees the service account file
+EXPRESS = "Vertex AI"  # librechat.yaml custom endpoint: Gemini on Vertex through vertex-proxy (default)
 
 
 def provider(env):
     return value(env.get("KAI_AGENT_PROVIDER", "")) or EXPRESS
 
 
-def vertex_express_checks(env):
-    """Express-key route: settings only (the key itself is proven by the first chat)."""
+def vertex_checks(env, path_stat=os.stat, read=lambda p: Path(p).read_text()):
+    """Vertex through vertex-proxy: service account file (preferred) or express key; never prints either."""
+    if provider(env) == "google":
+        return [("FAIL", "inference provider", "the LibreChat google route was removed; leave KAI_AGENT_PROVIDER empty")]
     if provider(env) != EXPRESS:
         return []
-    missing = [n for n in ("KAI_VERTEX_API_KEY", "KAI_VERTEX_PROJECT_ID") if not value(env.get(n, ""))]
-    rows = [("FAIL", "Vertex express", f"empty: {', '.join(missing)}")] if missing else [
-        ("PASS", "Vertex express", "key and project set; chat content goes to Vertex AI")]
-    if value(env.get("KAI_MCP_ENABLED", "false")).lower() != "true":
-        rows.append(("FAIL", "Vertex express", "needs KAI_MCP_ENABLED=true (vertex-proxy is part of the MCP stack)"))
-    if value(env.get("KAI_VERTEX_KEY_FILE", "")):
-        rows.append(("FAIL", "Vertex express", "KAI_VERTEX_KEY_FILE is for the service-account route; leave it empty"))
-    return rows
-
-
-def vertex_checks(env, path_stat=os.stat, read=lambda p: Path(p).read_text()):
-    """Gemini on Vertex AI: settings and the service account file, never printing its contents."""
-    key_file = value(env.get("KAI_VERTEX_KEY_FILE", ""))
-    provider = value(env.get("KAI_AGENT_PROVIDER", ""))
-    if not key_file and provider != "google":
-        return []
     rows = []
-    if provider != "google":
-        rows.append(("FAIL", "inference provider", "KAI_VERTEX_KEY_FILE is set; set KAI_AGENT_PROVIDER=google"))
-    for name in ("KAI_VERTEX_LOCATION", "KAI_GENERAL_AGENT_MODEL"):
-        if not value(env.get(name, "")):
-            rows.append(("FAIL", "Vertex settings", f"{name} is empty"))
+    if not value(env.get("KAI_VERTEX_PROJECT_ID", "")):
+        rows.append(("FAIL", "Vertex settings", "KAI_VERTEX_PROJECT_ID is empty"))
+    if value(env.get("KAI_MCP_ENABLED", "false")).lower() != "true":
+        rows.append(("FAIL", "Vertex settings", "needs KAI_MCP_ENABLED=true (vertex-proxy is part of the MCP stack)"))
+    key_file = value(env.get("KAI_VERTEX_KEY_FILE", ""))
     if not key_file:
-        return rows + [("FAIL", "Vertex service account", "KAI_VERTEX_KEY_FILE is empty")]
+        return rows + [("PASS", "Vertex express key", "set; chat content goes to Vertex AI")
+                       if value(env.get("KAI_VERTEX_API_KEY", "")) else
+                       ("FAIL", "Vertex credentials", "set KAI_VERTEX_KEY_FILE (service account) or KAI_VERTEX_API_KEY")]
     try:
         st = path_stat(key_file)
         data = json.loads(read(key_file))
@@ -113,13 +101,13 @@ def vertex_checks(env, path_stat=os.stat, read=lambda p: Path(p).read_text()):
             isinstance(data.get(k), str) and data[k] for k in ("project_id", "client_email", "private_key"))
     except (OSError, ValueError):
         return rows + [("FAIL", "Vertex service account", f"{key_file} missing or not JSON")]
-    rows.append(("PASS", "Vertex service account", f"project {data['project_id']}") if ok
-                else ("FAIL", "Vertex service account", "not a service account key JSON"))
-    readable = (st.st_uid == API_UID and st.st_mode & 0o400) or (st.st_gid == API_UID and st.st_mode & 0o040)
-    rows.append(("WARN", "Vertex key permissions", "readable by everyone; use chown root:1000 + chmod 440")
+    rows.append(("PASS", "Vertex service account", f"account of project {data['project_id']}; used instead of any express key")
+                if ok else ("FAIL", "Vertex service account", "not a service account key JSON"))
+    readable = (st.st_uid == PROXY_UID and st.st_mode & 0o400) or (st.st_gid == PROXY_UID and st.st_mode & 0o040)
+    rows.append(("WARN", "Vertex key permissions", "readable by everyone; use chown root:10001 + chmod 440")
                 if st.st_mode & 0o004 else
-                ("PASS", "Vertex key permissions", "readable by the api container only") if readable else
-                ("FAIL", "Vertex key permissions", f"api (UID {API_UID}) cannot read it; chown root:1000 + chmod 440"))
+                ("PASS", "Vertex key permissions", "readable by vertex-proxy only") if readable else
+                ("FAIL", "Vertex key permissions", f"vertex-proxy (UID {PROXY_UID}) cannot read it; chown root:10001 + chmod 440"))
     return rows
 
 
@@ -142,7 +130,7 @@ PROBE = ("import sys, urllib.error, urllib.request\n"
 
 def proxy_egress(url, docker=run):
     """Same HEAD check from inside vertex-proxy: its model_egress network is the route chat really takes."""
-    name = "egress Vertex AI (vertex-proxy)"
+    name = f"egress {url[8:].rstrip('/')} (vertex-proxy)"
     state = docker("docker", "inspect", "-f", "{{.State.Running}}", PROXY)
     if state.returncode or state.stdout.strip() != "true":
         return ("WARN", name, "container not running; run make mcp-up, then make preflight again")
@@ -204,18 +192,17 @@ def main():
     else:
         env = settings(path.read_text())
         rows += env_checks(env, stat.S_IMODE(path.stat().st_mode))
-        rows += vertex_checks(env) + vertex_express_checks(env)
-        location = value(env.get("KAI_VERTEX_LOCATION", "")) or ("global" if provider(env) == EXPRESS else "")
-        if provider(env) in ("google", EXPRESS) and re.fullmatch(r"[a-z0-9-]+", location or "-"):
+        rows += vertex_checks(env)
+        location = value(env.get("KAI_VERTEX_LOCATION", "")) or "global"
+        if provider(env) == EXPRESS and re.fullmatch(r"[a-z0-9-]+", location):
             host = "aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com"
-            targets = [("Vertex AI", f"https://{host}/")]
-            if provider(env) == "google":  # service-account route only; the express key needs no OAuth
-                targets.append(("Google OAuth", "https://oauth2.googleapis.com/"))
-            for name, url in targets:
+            urls = [f"https://{host}/"] + (["https://oauth2.googleapis.com/"]  # service-account sign-in
+                                           if value(env.get("KAI_VERTEX_KEY_FILE", "")) else [])
+            for url in urls:
                 error = reachable(url)
-                rows.append(("FAIL" if error else "PASS", f"egress {name}", error or "reachable"))
-            if provider(env) == EXPRESS and shutil.which("docker"):
-                rows.append(proxy_egress(f"https://{host}/"))
+                rows.append(("FAIL" if error else "PASS", f"egress {url[8:-1]}", error or "reachable"))
+                if shutil.which("docker"):
+                    rows.append(proxy_egress(url))
         host = value(env.get("CLICKHOUSE_HOST", ""))
         if value(env.get("KAI_MCP_ENABLED", "false")).lower() == "true" and host:
             line = clickhouse_ping(host, int(value(env.get("CLICKHOUSE_PORT", "8443")) or 8443))

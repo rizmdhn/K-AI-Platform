@@ -108,9 +108,9 @@ def mcp_overlays(fields):
 
 
 def vertex_overlay(fields):
-    """Gemini on Vertex AI: mount the service account file only when one is configured."""
+    """Gemini on Vertex AI: mount the service account file into vertex-proxy (MCP stack) only when one is set."""
     source = value(fields.get('KAI_VERTEX_KEY_FILE', ''))
-    if not source:
+    if not source or not mcp_enabled(fields):
         return ''
     if not Path(source).is_absolute() or any(ord(c) < 32 or c in ' :' for c in source):
         raise ValueError('KAI_VERTEX_KEY_FILE must be an absolute host path without spaces or colons.')

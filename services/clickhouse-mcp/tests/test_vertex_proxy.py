@@ -158,5 +158,85 @@ class ThoughtSignatureTests(unittest.TestCase):
         self.assertEqual(list(vertex_proxy._signatures), ["c1", "c2"])
 
 
+class ServiceAccountTests(unittest.TestCase):
+    """KAI_VERTEX_KEY_FILE: signed JWT traded for a cached Bearer token; the express key is not used."""
+
+    def setUp(self):
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        import tempfile
+        self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        pem = self.key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                     serialization.NoEncryption()).decode()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "sa.json")
+        with open(self.path, "w") as f:
+            json.dump({"type": "service_account", "project_id": "client-project-1", "private_key": pem,
+                       "client_email": "kai@client-project-1.iam.gserviceaccount.com",
+                       "token_uri": "https://evil.example/token"}, f)
+        self.env = {**ENV, "KAI_VERTEX_KEY_FILE": self.path}
+        vertex_proxy._token.clear()
+        self.addCleanup(vertex_proxy._token.clear)
+        self.token_calls, self.vertex_calls = [], []
+
+    def handler(self, token_status=200):
+        def reply(upstream):
+            if str(upstream.url).startswith("https://oauth2.googleapis.com/"):
+                self.token_calls.append(upstream)
+                return httpx.Response(token_status, json={"access_token": "ya29.fixture", "expires_in": 3599}
+                                      if token_status == 200 else {"error": "invalid_grant"})
+            self.vertex_calls.append(dict(upstream.headers))
+            return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=b"data: {}\n\n")
+        return reply
+
+    def test_signs_in_once_and_sends_a_bearer_token_instead_of_the_express_key(self):
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import padding
+        from urllib.parse import parse_qs
+        with mock.patch.dict(os.environ, self.env):
+            for _ in range(2):
+                self.assertEqual(run(Request({"model": "gemini-3.5-flash", "messages": []}), self.handler())[0].status_code, 200)
+        self.assertEqual(len(self.token_calls), 1, "token cached")
+        self.assertEqual(str(self.token_calls[0].url), "https://oauth2.googleapis.com/token", "file's token_uri ignored")
+        form = parse_qs(self.token_calls[0].content.decode())
+        self.assertEqual(form["grant_type"], ["urn:ietf:params:oauth:grant-type:jwt-bearer"])
+        head, claims, signature = form["assertion"][0].split(".")
+        pad = lambda part: vertex_proxy.base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+        self.key.public_key().verify(pad(signature), f"{head}.{claims}".encode(), padding.PKCS1v15(), hashes.SHA256())
+        claims = json.loads(pad(claims))
+        self.assertEqual((claims["iss"], claims["aud"], claims["exp"] - claims["iat"]),
+                         ("kai@client-project-1.iam.gserviceaccount.com", "https://oauth2.googleapis.com/token", 3600))
+        for headers in self.vertex_calls:
+            self.assertEqual(headers["authorization"], "Bearer ya29.fixture")
+            self.assertNotIn("x-goog-api-key", headers)
+
+    def test_token_is_refreshed_5_minutes_before_expiry(self):
+        sign_in = lambda at: asyncio.run(vertex_proxy.access_token(self.path, now=lambda: at))
+        with mock.patch.object(vertex_proxy, "_transport", httpx.MockTransport(self.handler())):
+            sign_in(1000.0)
+            sign_in(1000.0 + 3599 - 301)
+            self.assertEqual(len(self.token_calls), 1)
+            sign_in(1000.0 + 3599 - 299)
+        self.assertEqual(len(self.token_calls), 2)
+
+    def test_a_vertex_401_drops_the_cached_token(self):
+        revoked = lambda r: self.handler()(r) if "oauth2" in str(r.url) else httpx.Response(401, json={})
+        with mock.patch.dict(os.environ, self.env):
+            for handler in (self.handler(), revoked, self.handler()):
+                run(Request({"model": "m", "messages": []}), handler)
+        self.assertEqual(len(self.token_calls), 2)
+
+    def test_failed_sign_in_is_a_502_that_reveals_nothing(self):
+        with mock.patch.dict(os.environ, self.env), self.assertLogs("uvicorn.error", "WARNING") as logs:
+            response, _, _ = run(Request({"model": "m", "messages": []}), self.handler(token_status=400))
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(self.vertex_calls, [])
+        text = " ".join(logs.output) + response.body.decode()
+        self.assertNotIn("PRIVATE KEY", text); self.assertNotIn("invalid_grant", text)
+        with mock.patch.dict(os.environ, {**self.env, "KAI_VERTEX_KEY_FILE": "/nonexistent/sa.json"}):
+            self.assertEqual(run(Request({"model": "m", "messages": []}), self.handler())[0].status_code, 502)
+
+
 if __name__ == "__main__":
     unittest.main()

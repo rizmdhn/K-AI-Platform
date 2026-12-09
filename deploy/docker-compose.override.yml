@@ -60,7 +60,7 @@ services:
       # Empty = no RAG service (documents profile off). Set to http://rag_api:8000 with `make documents-up`.
       RAG_API_URL: ${KAI_RAG_API_URL:-}
       # Inference used by the managed agents (make agents-setup moves existing agents in place). Default: Gemini
-      # via the express key (vertex-proxy). Service account instead: google + deploy/docker-compose.vertex.yml.
+      # via vertex-proxy (service account from KAI_VERTEX_KEY_FILE, else the express key).
       KAI_AGENT_PROVIDER: ${KAI_AGENT_PROVIDER:-Vertex AI}
       KAI_GENERAL_AGENT_MODEL: ${KAI_GENERAL_AGENT_MODEL:-gemini-3.5-flash}
       KAI_CH_AGENT_MODEL: ${KAI_CH_AGENT_MODEL:-}

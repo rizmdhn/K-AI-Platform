@@ -25,11 +25,13 @@ class BootstrapTests(unittest.TestCase):
 
     def test_vertex_overlay_only_with_an_absolute_service_account_path(self):
         select = self.bootstrap.vertex_overlay
-        self.assertEqual(select({}), "")
-        self.assertEqual(select({"KAI_VERTEX_KEY_FILE": "/etc/kai/vertex.json"}), " -f deploy/docker-compose.vertex.yml")
+        mcp = {"KAI_MCP_ENABLED": "true"}
+        self.assertEqual(select(mcp), "")
+        self.assertEqual(select(mcp | {"KAI_VERTEX_KEY_FILE": "/etc/kai/vertex.json"}), " -f deploy/docker-compose.vertex.yml")
+        self.assertEqual(select({"KAI_VERTEX_KEY_FILE": "/etc/kai/vertex.json"}), "", "vertex-proxy lives in the MCP stack")
         for bad in ("vertex.json", "/etc/kai/my key.json", "/etc/kai/a:b.json"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                select({"KAI_VERTEX_KEY_FILE": bad})
+                select(mcp | {"KAI_VERTEX_KEY_FILE": bad})
 
     def test_binding_mount_selection_requires_mcp_and_absolute_explicit_source(self):
         self.assertTrue(callable(getattr(self.bootstrap, "mcp_overlays", None)))

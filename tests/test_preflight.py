@@ -39,44 +39,35 @@ class PreflightTests(unittest.TestCase):
 
 class VertexPreflightTests(unittest.TestCase):
     KEY = '{"type":"service_account","project_id":"proj-demo","client_email":"sa@proj-demo.iam","private_key":"PRIVATE-KEY-VALUE"}'
+    BASE = {"KAI_MCP_ENABLED": "true", "KAI_VERTEX_PROJECT_ID": "proj-demo"}
+    SA = BASE | {"KAI_VERTEX_KEY_FILE": "/etc/kai/v.json"}
 
-    def rows(self, env, mode=0o100440, uid=0, gid=1000, text=KEY):
+    def rows(self, env, mode=0o100440, uid=0, gid=10001, text=KEY):
         st = type("S", (), {"st_mode": mode, "st_uid": uid, "st_gid": gid})()
         return {name: (status, detail) for status, name, detail in
                 preflight.vertex_checks(env, path_stat=lambda p: st, read=lambda p: text)}
 
-    def test_not_configured_means_no_rows(self):
-        self.assertEqual(self.rows({}), {})
+    def test_other_providers_are_skipped_and_the_google_route_is_gone(self):
+        self.assertEqual(self.rows({"KAI_AGENT_PROVIDER": "Local"}), {})
+        self.assertEqual(self.rows({"KAI_AGENT_PROVIDER": "google"})["inference provider"][0], "FAIL")
 
-    def test_ready_vertex_passes_and_never_prints_the_key(self):
-        env = {"KAI_AGENT_PROVIDER": "google", "KAI_VERTEX_KEY_FILE": "/etc/kai/v.json",
-               "KAI_VERTEX_LOCATION": "asia-southeast2", "KAI_GENERAL_AGENT_MODEL": "m"}
-        rows = self.rows(env)
+    def test_service_account_passes_for_vertex_proxy_and_never_prints_the_key(self):
+        rows = self.rows(self.SA | {"KAI_VERTEX_API_KEY": "AQ.still-set"})
         self.assertTrue(all(status == "PASS" for status, _ in rows.values()), rows)
+        self.assertNotIn("Vertex express key", rows, "the key file wins")
         self.assertNotIn("PRIVATE-KEY-VALUE", repr(rows))
 
     def test_unreadable_world_readable_and_wrong_files_are_flagged(self):
-        env = {"KAI_AGENT_PROVIDER": "google", "KAI_VERTEX_KEY_FILE": "/etc/kai/v.json",
-               "KAI_VERTEX_LOCATION": "global", "KAI_GENERAL_AGENT_MODEL": "m"}
-        self.assertEqual(self.rows(env, mode=0o100400, uid=0, gid=0)["Vertex key permissions"][0], "FAIL")
-        self.assertEqual(self.rows(env, mode=0o100444)["Vertex key permissions"][0], "WARN")
-        self.assertEqual(self.rows(env, text='{"type":"authorized_user"}')["Vertex service account"][0], "FAIL")
-        self.assertEqual(self.rows({**env, "KAI_GENERAL_AGENT_MODEL": ""})["Vertex settings"][0], "FAIL")
-        self.assertEqual(self.rows({"KAI_VERTEX_KEY_FILE": "/etc/kai/v.json"})["inference provider"][0], "FAIL")
+        self.assertEqual(self.rows(self.SA, gid=1000)["Vertex key permissions"][0], "FAIL", "api group is not enough")
+        self.assertEqual(self.rows(self.SA, mode=0o100444)["Vertex key permissions"][0], "WARN")
+        self.assertEqual(self.rows(self.SA, text='{"type":"authorized_user"}')["Vertex service account"][0], "FAIL")
+        self.assertEqual(self.rows(self.SA, text="not json")["Vertex service account"][0], "FAIL")
 
-    def test_vertex_express_is_the_default_and_needs_key_project_and_mcp(self):
-        rows = preflight.vertex_express_checks({"KAI_MCP_ENABLED": "true"})
-        self.assertEqual(rows[0][0], "FAIL")
-        self.assertIn("KAI_VERTEX_API_KEY", rows[0][2])
-        ok = {"KAI_AGENT_PROVIDER": "Vertex AI", "KAI_MCP_ENABLED": "true", "KAI_VERTEX_API_KEY": "k",
-              "KAI_VERTEX_PROJECT_ID": "p"}
-        self.assertEqual([r[0] for r in preflight.vertex_express_checks(ok)], ["PASS"])
-        self.assertEqual(preflight.vertex_express_checks({**ok, "KAI_MCP_ENABLED": "false"})[1][0], "FAIL")
-        self.assertEqual(preflight.vertex_express_checks({"KAI_AGENT_PROVIDER": "google"}), [])
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_express_key_is_the_fallback_and_project_and_mcp_are_required(self):
+        self.assertEqual(self.rows(self.BASE)["Vertex credentials"][0], "FAIL")
+        self.assertEqual(self.rows(self.BASE | {"KAI_VERTEX_API_KEY": "k"}), {"Vertex express key": ("PASS", "set; chat content goes to Vertex AI")})
+        rows = self.rows({"KAI_VERTEX_API_KEY": "k"})
+        self.assertEqual(rows["Vertex settings"][0], "FAIL")
 
     def test_vertex_proxy_egress_runs_inside_the_container(self):
         result = lambda code=0, out="", err="": type("R", (), {"returncode": code, "stdout": out, "stderr": err})()
@@ -90,5 +81,5 @@ if __name__ == "__main__":
         self.assertEqual(calls[-1][-1], url)
         seq = [result(out="true\n"), result(1, err="Traceback\n[Errno -3] Temporary failure in name resolution")]
         row = preflight.proxy_egress(url, docker=lambda *a: seq.pop(0))
-        self.assertEqual(row[:2], ("FAIL", "egress Vertex AI (vertex-proxy)"))
+        self.assertEqual(row[:2], ("FAIL", "egress aiplatform.googleapis.com (vertex-proxy)"))
         self.assertIn("name resolution", row[2])
