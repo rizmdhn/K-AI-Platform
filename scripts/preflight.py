@@ -32,7 +32,6 @@ EGRESS = {
     "npm (Admin Panel build)": "https://registry.npmjs.org/",
     "GitHub (Admin Panel source)": "https://github.com/",
     "Hugging Face (bge-m3 model)": "https://huggingface.co/",
-    "Ollama Cloud (chat model)": "https://ollama.com/",
 }
 REQUIRED_SECRETS = ("CREDS_KEY", "CREDS_IV", "JWT_SECRET", "JWT_REFRESH_SECRET", "MEILI_MASTER_KEY",
                     "POSTGRES_PASSWORD", "ADMIN_PANEL_SESSION_SECRET", "KAI_S3_ACCESS_KEY",
@@ -59,8 +58,6 @@ def env_checks(env, mode):
     reg = value(env.get("ALLOW_REGISTRATION", "false")).lower()
     rows.append(("FAIL", "self-registration", "ALLOW_REGISTRATION=true; set false, use make admin-create")
                 if reg == "true" else ("PASS", "self-registration", "disabled"))
-    if value(env.get("KAI_AGENT_PROVIDER", "")) not in ("google", EXPRESS) and not value(env.get("OLLAMA_API_KEY", "")):
-        rows.append(("WARN", "chat model key", "OLLAMA_API_KEY empty: chat can use a key set in the Admin Panel"))
     if value(env.get("KAI_BATCH_ENABLED", "false")).lower() == "true":
         rows.append(("PASS", "bulk labelling", "enabled: runs on the local model (make llm-up, active model in Admin Panel)"))
     if value(env.get("KAI_MCP_ENABLED", "false")).lower() == "true" and not value(env.get("CLICKHOUSE_HOST", "")):
@@ -74,21 +71,18 @@ def env_checks(env, mode):
 
 
 API_UID = 1000  # LibreChat api container user (node)
-EXPRESS = "Vertex AI"  # librechat.yaml custom endpoint: Vertex express API key through vertex-proxy
+EXPRESS = "Vertex AI"  # librechat.yaml custom endpoint: Vertex express API key through vertex-proxy (default)
 
 
-def egress_targets(env):
-    """Hosts the server must reach; Ollama Cloud only while it is the chat provider (not on Vertex)."""
-    if value(env.get("KAI_AGENT_PROVIDER", "")) in ("google", EXPRESS):
-        return {name: url for name, url in EGRESS.items() if not name.startswith("Ollama")}
-    return EGRESS
+def provider(env):
+    return value(env.get("KAI_AGENT_PROVIDER", "")) or EXPRESS
 
 
 def vertex_express_checks(env):
     """Express-key route: settings only (the key itself is proven by the first chat)."""
-    if value(env.get("KAI_AGENT_PROVIDER", "")) != EXPRESS:
+    if provider(env) != EXPRESS:
         return []
-    missing = [n for n in ("KAI_VERTEX_API_KEY", "KAI_VERTEX_PROJECT_ID", "KAI_GENERAL_AGENT_MODEL") if not value(env.get(n, ""))]
+    missing = [n for n in ("KAI_VERTEX_API_KEY", "KAI_VERTEX_PROJECT_ID") if not value(env.get(n, ""))]
     rows = [("FAIL", "Vertex express", f"empty: {', '.join(missing)}")] if missing else [
         ("PASS", "Vertex express", "key and project set; chat content goes to Vertex AI")]
     if value(env.get("KAI_MCP_ENABLED", "false")).lower() != "true":
@@ -139,6 +133,24 @@ def reachable(url):
     return None
 
 
+PROXY = "kai-vertex-proxy-1"
+PROBE = ("import sys, urllib.error, urllib.request\n"
+         "try: urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='HEAD'), timeout=10)\n"
+         "except urllib.error.HTTPError: pass\n"
+         "except OSError as e: sys.exit(str(getattr(e, 'reason', e))[:80])")
+
+
+def proxy_egress(url, docker=run):
+    """Same HEAD check from inside vertex-proxy: its model_egress network is the route chat really takes."""
+    name = "egress Vertex AI (vertex-proxy)"
+    state = docker("docker", "inspect", "-f", "{{.State.Running}}", PROXY)
+    if state.returncode or state.stdout.strip() != "true":
+        return ("WARN", name, "container not running; run make mcp-up, then make preflight again")
+    probe = docker("docker", "exec", PROXY, "python", "-c", PROBE, url)
+    return ("PASS", name, "reachable") if not probe.returncode else (
+        "FAIL", name, (probe.stderr.strip().splitlines() or ["no answer"])[-1][:80])
+
+
 def clickhouse_ping(host, port):
     try:
         context = ssl.create_default_context()
@@ -184,7 +196,7 @@ def main():
             busy = s.connect_ex(("127.0.0.1", port)) == 0
         rows.append(("WARN" if busy else "PASS", f"port {port}", "in use (kAI already running?)" if busy else "free"))
     path = ROOT / ".env"
-    for name, url in egress_targets(settings(path.read_text()) if path.exists() else {}).items():
+    for name, url in EGRESS.items():
         error = reachable(url)
         rows.append(("FAIL" if error else "PASS", f"egress {name}", error or "reachable"))
     if not path.exists():
@@ -193,12 +205,17 @@ def main():
         env = settings(path.read_text())
         rows += env_checks(env, stat.S_IMODE(path.stat().st_mode))
         rows += vertex_checks(env) + vertex_express_checks(env)
-        location = value(env.get("KAI_VERTEX_LOCATION", "")) or ("global" if value(env.get("KAI_AGENT_PROVIDER", "")) == EXPRESS else "")
-        if value(env.get("KAI_AGENT_PROVIDER", "")) in ("google", EXPRESS) and re.fullmatch(r"[a-z0-9-]+", location or "-"):
+        location = value(env.get("KAI_VERTEX_LOCATION", "")) or ("global" if provider(env) == EXPRESS else "")
+        if provider(env) in ("google", EXPRESS) and re.fullmatch(r"[a-z0-9-]+", location or "-"):
             host = "aiplatform.googleapis.com" if location == "global" else f"{location}-aiplatform.googleapis.com"
-            for name, url in (("Google OAuth", "https://oauth2.googleapis.com/"), ("Vertex AI", f"https://{host}/")):
+            targets = [("Vertex AI", f"https://{host}/")]
+            if provider(env) == "google":  # service-account route only; the express key needs no OAuth
+                targets.append(("Google OAuth", "https://oauth2.googleapis.com/"))
+            for name, url in targets:
                 error = reachable(url)
                 rows.append(("FAIL" if error else "PASS", f"egress {name}", error or "reachable"))
+            if provider(env) == EXPRESS and shutil.which("docker"):
+                rows.append(proxy_egress(f"https://{host}/"))
         host = value(env.get("CLICKHOUSE_HOST", ""))
         if value(env.get("KAI_MCP_ENABLED", "false")).lower() == "true" and host:
             line = clickhouse_ping(host, int(value(env.get("CLICKHOUSE_PORT", "8443")) or 8443))

@@ -290,8 +290,6 @@ def _initialize(runtime: Path) -> bool:
         "POSTGRES_DB": "kai_rag",
         "POSTGRES_USER": "kai_rag",
         "POSTGRES_PASSWORD": secrets.token_hex(32),
-        "OLLAMA_API_KEY": "",
-        "OLLAMA_MODEL": "gpt-oss:120b",
         "ADMIN_PANEL_SESSION_SECRET": secrets.token_hex(32),
         # RustFS root credentials for uploaded documents (P6-12); secret <= 40 chars like other S3 servers.
         "KAI_S3_ACCESS_KEY": "kai" + secrets.token_hex(8),

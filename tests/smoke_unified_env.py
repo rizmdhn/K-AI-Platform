@@ -78,7 +78,7 @@ def main():
             bootstrap.settings((stage / ".env").read_text())
         )
         assert not bootstrap.value(
-            bootstrap.settings((stage / ".env").read_text()).get("OLLAMA_API_KEY", "")
+            bootstrap.settings((stage / ".env").read_text()).get("KAI_VERTEX_API_KEY", "")
         )
         extra = stage / "smoke.yml"
 

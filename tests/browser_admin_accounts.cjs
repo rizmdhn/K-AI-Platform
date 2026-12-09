@@ -84,7 +84,7 @@ let step = "launch";
       .waitFor();
     const readiness = page.getByLabel('Detail teknis', {exact:true});
     await readiness.locator('summary').click();
-    await readiness.getByText('Provider: Ollama Cloud', {exact:true}).waitFor();
+    await readiness.getByText('Provider: Vertex AI', {exact:true}).waitFor();
     await readiness.getByRole('listitem').first().waitFor();
     assert.equal(await readiness.getByRole('listitem').count(),5);
     await page.getByText("Menunggu aktivasi", { exact: true }).waitFor();

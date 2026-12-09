@@ -58,7 +58,7 @@ class EnvironmentHygieneTests(unittest.TestCase):
             "MEILI_MASTER_KEY",
             "POSTGRES_PASSWORD",
             "ADMIN_PANEL_SESSION_SECRET",
-            "OLLAMA_API_KEY",
+            "KAI_VERTEX_API_KEY",
         ]:
             self.assertEqual(values[key], "", key)
         self.assertEqual(values["CLICKHOUSE_PASSWORD"], "")

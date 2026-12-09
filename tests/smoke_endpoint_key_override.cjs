@@ -1,13 +1,13 @@
-// P1-12: an Admin Panel override of the Ollama key is encrypted at rest, redacted on read and used at runtime.
+// P1-12: an Admin Panel override of a chat endpoint key is encrypted at rest, redacted on read and used at runtime.
 // Writes only a temporary user-scoped override (never __base__) and removes it. Never calls a model.
-// Run: docker exec -i kai-api-1 node < tests/smoke_ollama_key_override.cjs
+// Run: docker exec -i kai-api-1 node < tests/smoke_endpoint_key_override.cjs
 const assert = require("node:assert/strict");
 const { randomBytes, randomUUID } = require("node:crypto");
 require("module-alias").addAlias("~", "/app/api");
 const mongoose = require("mongoose");
 require("@librechat/data-schemas").createModels(mongoose);
 const bcrypt = require("bcryptjs");
-const prefix = `kai-ollama-key-${randomUUID()}`;
+const prefix = `kai-endpoint-key-${randomUUID()}`;
 const key = `kai-smoke-${randomBytes(12).toString("hex")}`;
 const ids = [];
 async function main() {
@@ -33,7 +33,7 @@ async function main() {
     }
     const path = `/api/admin/config/user/${users.USER.id}`;
     const write = await call(`${path}/fields`, users.ADMIN.token, "PATCH", {
-      entries: [{ fieldPath: "endpoints.custom", value: [{ name: "Ollama Cloud", apiKey: key }] }],
+      entries: [{ fieldPath: "endpoints.custom", value: [{ name: "Vertex AI", apiKey: key }] }],
     });
     assert.ok(write.status >= 200 && write.status < 300, `write override: ${write.status} ${await write.text()}`);
 
@@ -46,10 +46,10 @@ async function main() {
     const { getAppConfig } = require("/app/api/server/services/Config/app.js");
     const { getCustomEndpointConfig } = require("@librechat/api");
     const resolved = (userId, role) => getAppConfig({ userId, role, refresh: true })
-      .then((appConfig) => getCustomEndpointConfig({ endpoint: "Ollama Cloud", appConfig }));
+      .then((appConfig) => getCustomEndpointConfig({ endpoint: "Vertex AI", appConfig }));
     const own = await resolved(users.USER.id, "USER");
     assert.equal(own.apiKey, key, "runtime must use the override key");
-    assert.equal(own.baseURL, "https://ollama.com/v1/", "merge by name keeps the YAML entry");
+    assert.equal(own.baseURL, "http://vertex-proxy:8000/v1", "merge by name keeps the YAML entry");
     assert.notEqual((await resolved(users.ADMIN.id, "ADMIN")).apiKey, key, "other principals keep the base key");
     console.log("ok: override encrypted, redacted, merged by name and resolved at runtime");
   } finally {

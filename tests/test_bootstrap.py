@@ -85,7 +85,6 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(set(secrets)), 5)
             self.assertTrue(all(len(value) == 64 for value in secrets))
             self.assertEqual(len(values["CREDS_IV"]), 32)
-            self.assertEqual(values["OLLAMA_API_KEY"], "")
             self.assertEqual(len(values["ADMIN_PANEL_SESSION_SECRET"]), 64)
             self.assertEqual(values["ADMIN_PANEL_URL"], "http://localhost:3081")
 
@@ -152,7 +151,7 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(len(internal), 64)
             self.assertNotIn(internal, (token, "b" * 64, "c" * 64))
             for line in before.splitlines():
-                if line.startswith(("JWT_SECRET=", "CREDS_KEY=", "OLLAMA_API_KEY=")):
+                if line.startswith(("JWT_SECRET=", "CREDS_KEY=", "KAI_VERTEX_API_KEY=")):
                     self.assertIn(line + "\n", text)
             self.assertFalse(mcp.exists())
             self.assertFalse(metrics.exists())
@@ -315,7 +314,7 @@ class BootstrapTests(unittest.TestCase):
             template = (ROOT / ".env.example").read_text()
             (root / ".env").write_text(
                 template.replace(
-                    "OLLAMA_API_KEY=", "OLLAMA_API_KEY=fixture-provider-key"
+                    "KAI_VERTEX_API_KEY=", "KAI_VERTEX_API_KEY=fixture-provider-key"
                 )
             )
             self.assertTrue(self.bootstrap.initialize(root))
@@ -325,7 +324,7 @@ class BootstrapTests(unittest.TestCase):
                 for line in text.splitlines()
                 if line and not line.startswith("#")
             )
-            self.assertEqual(values["OLLAMA_API_KEY"], "fixture-provider-key")
+            self.assertEqual(values["KAI_VERTEX_API_KEY"], "fixture-provider-key")
             keys = [
                 values[k]
                 for k in [

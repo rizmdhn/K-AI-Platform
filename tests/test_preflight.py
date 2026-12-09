@@ -13,7 +13,7 @@ class PreflightTests(unittest.TestCase):
         self.assertLess(preflight.version("2.24"), preflight.MIN_COMPOSE)
 
     def test_env_checks_flag_missing_secrets_and_open_registration(self):
-        env = {k: "x" for k in preflight.REQUIRED_SECRETS} | {"ALLOW_REGISTRATION": "true", "OLLAMA_API_KEY": "k"}
+        env = {k: "x" for k in preflight.REQUIRED_SECRETS} | {"ALLOW_REGISTRATION": "true"}
         env["KAI_S3_APP_SECRET_KEY"] = ""
         rows = {name: (status, detail) for status, name, detail in preflight.env_checks(env, 0o644)}
         self.assertEqual(rows[".env secrets"][0], "FAIL")
@@ -22,16 +22,15 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(rows[".env permissions"][0], "WARN")
 
     def test_ready_env_passes(self):
-        env = {k: "x" for k in preflight.REQUIRED_SECRETS} | {"ALLOW_REGISTRATION": "false", "OLLAMA_API_KEY": "k",
+        env = {k: "x" for k in preflight.REQUIRED_SECRETS} | {"ALLOW_REGISTRATION": "false",
                                                              "KAI_MCP_ENABLED": "true", "CLICKHOUSE_HOST": "h"}
         self.assertTrue(all(status == "PASS" for status, _, _ in preflight.env_checks(env, 0o600)))
 
     def test_bulk_labelling_is_reported_only_when_enabled(self):
         base = {k: "x" for k in preflight.REQUIRED_SECRETS} | {"ALLOW_REGISTRATION": "false"}
         rows = lambda env: {name: status for status, name, _ in preflight.env_checks(base | env, 0o600)}
-        self.assertNotIn("bulk labelling", rows({"OLLAMA_API_KEY": "k"}), "off by default, even with a chat key")
-        self.assertEqual(rows({"KAI_BATCH_ENABLED": "true"})["bulk labelling"], "WARN")
-        self.assertEqual(rows({"KAI_BATCH_ENABLED": "true", "OLLAMA_API_KEY": "k"})["bulk labelling"], "PASS")
+        self.assertNotIn("bulk labelling", rows({}), "off by default")
+        self.assertEqual(rows({"KAI_BATCH_ENABLED": "true"})["bulk labelling"], "PASS")
 
     def test_secret_values_never_appear_in_output(self):
         env = {k: "S3CR3T-VALUE" for k in preflight.REQUIRED_SECRETS}
@@ -65,21 +64,31 @@ class VertexPreflightTests(unittest.TestCase):
         self.assertEqual(self.rows({**env, "KAI_GENERAL_AGENT_MODEL": ""})["Vertex settings"][0], "FAIL")
         self.assertEqual(self.rows({"KAI_VERTEX_KEY_FILE": "/etc/kai/v.json"})["inference provider"][0], "FAIL")
 
-    def test_ollama_egress_only_required_while_ollama_is_the_provider(self):
-        self.assertIn("Ollama Cloud (chat model)", preflight.egress_targets({}))
-        for provider in ("Vertex AI", "google"):
-            self.assertNotIn("Ollama Cloud (chat model)", preflight.egress_targets({"KAI_AGENT_PROVIDER": provider}))
-
-    def test_vertex_express_route_needs_key_project_model_and_mcp(self):
-        rows = preflight.vertex_express_checks({"KAI_AGENT_PROVIDER": "Vertex AI", "KAI_MCP_ENABLED": "true"})
+    def test_vertex_express_is_the_default_and_needs_key_project_and_mcp(self):
+        rows = preflight.vertex_express_checks({"KAI_MCP_ENABLED": "true"})
         self.assertEqual(rows[0][0], "FAIL")
         self.assertIn("KAI_VERTEX_API_KEY", rows[0][2])
         ok = {"KAI_AGENT_PROVIDER": "Vertex AI", "KAI_MCP_ENABLED": "true", "KAI_VERTEX_API_KEY": "k",
-              "KAI_VERTEX_PROJECT_ID": "p", "KAI_GENERAL_AGENT_MODEL": "gemini-3.5-flash"}
+              "KAI_VERTEX_PROJECT_ID": "p"}
         self.assertEqual([r[0] for r in preflight.vertex_express_checks(ok)], ["PASS"])
         self.assertEqual(preflight.vertex_express_checks({**ok, "KAI_MCP_ENABLED": "false"})[1][0], "FAIL")
-        self.assertEqual(preflight.vertex_express_checks({}), [])
+        self.assertEqual(preflight.vertex_express_checks({"KAI_AGENT_PROVIDER": "google"}), [])
 
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_vertex_proxy_egress_runs_inside_the_container(self):
+        result = lambda code=0, out="", err="": type("R", (), {"returncode": code, "stdout": out, "stderr": err})()
+        calls, url = [], "https://aiplatform.googleapis.com/"
+        self.assertEqual(preflight.proxy_egress(url, docker=lambda *a: result(out="false\n"))[0], "WARN")
+        self.assertEqual(preflight.proxy_egress(url, docker=lambda *a: result(1))[0], "WARN")
+        seq = [result(out="true\n"), result()]
+        row = preflight.proxy_egress(url, docker=lambda *a: (calls.append(a), seq.pop(0))[1])
+        self.assertEqual(row[0], "PASS")
+        self.assertEqual(calls[-1][:4], ("docker", "exec", preflight.PROXY, "python"))
+        self.assertEqual(calls[-1][-1], url)
+        seq = [result(out="true\n"), result(1, err="Traceback\n[Errno -3] Temporary failure in name resolution")]
+        row = preflight.proxy_egress(url, docker=lambda *a: seq.pop(0))
+        self.assertEqual(row[:2], ("FAIL", "egress Vertex AI (vertex-proxy)"))
+        self.assertIn("name resolution", row[2])

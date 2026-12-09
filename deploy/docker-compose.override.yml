@@ -59,11 +59,10 @@ services:
       MEILI_HOST: ${KAI_MEILI_HOST:-http://meilisearch:7700}
       # Empty = no RAG service (documents profile off). Set to http://rag_api:8000 with `make documents-up`.
       RAG_API_URL: ${KAI_RAG_API_URL:-}
-      OLLAMA_API_KEY: ${OLLAMA_API_KEY:-}
-      # Inference used by the managed agents (make agents-setup moves existing agents in place). Empty = keep
-      # the current provider/model (Ollama Cloud). Gemini on Vertex: google + model IDs + deploy/docker-compose.vertex.yml.
-      KAI_AGENT_PROVIDER: ${KAI_AGENT_PROVIDER:-}
-      KAI_GENERAL_AGENT_MODEL: ${KAI_GENERAL_AGENT_MODEL:-}
+      # Inference used by the managed agents (make agents-setup moves existing agents in place). Default: Gemini
+      # via the express key (vertex-proxy). Service account instead: google + deploy/docker-compose.vertex.yml.
+      KAI_AGENT_PROVIDER: ${KAI_AGENT_PROVIDER:-Vertex AI}
+      KAI_GENERAL_AGENT_MODEL: ${KAI_GENERAL_AGENT_MODEL:-gemini-3.5-flash}
       KAI_CH_AGENT_MODEL: ${KAI_CH_AGENT_MODEL:-}
       SCHEDULES_DISABLED: "true"
       # P6-11: rotated LibreChat file logs (logs volume) are kept this many days (patched from upstream 14).
@@ -179,7 +178,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
       DB_HOST: ${KAI_VECTORDB_HOST:-vectordb}
       JWT_SECRET: ${JWT_SECRET:-} # same secret api signs RAG tokens with; api cannot start without it
-      # Self-hosted embeddings only: Ollama Cloud has no embedding models and client data stays local (D09: bge-m3).
+      # Self-hosted embeddings only: client document text stays local (D09: bge-m3).
       # The local llama.cpp server speaks the OpenAI embeddings API; nothing leaves the compose network.
       EMBEDDINGS_PROVIDER: openai
       RAG_OPENAI_BASEURL: ${KAI_EMBEDDINGS_BASE_URL:-http://embeddings:8080/v1}

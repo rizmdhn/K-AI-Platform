@@ -23,30 +23,21 @@ modelSpecs:
       hideBadgeRow: true
       artifacts: true
       preset:
-        endpoint: Ollama Cloud
-        model: &kai_model gpt-oss:120b
+        endpoint: Vertex AI
+        model: &kai_model gemini-3.5-flash
         modelLabel: K-AI platform
 
 endpoints:
   custom:
-    - name: Ollama Cloud
-      apiKey: "${OLLAMA_API_KEY}"
-      baseURL: https://ollama.com/v1/
-      models:
-        default: [*kai_model]
-        fetch: false
-      # Auto title on; the api build patch titles from the user's first message, so no model call is made.
-      titleConvo: true
-      modelDisplayLabel: Ollama Cloud
     # Gemini on Vertex AI (express API key) through the vertex-proxy container, which sends the key as x-goog-api-key
-    # (Vertex rejects it as Bearer). Unused until KAI_AGENT_PROVIDER="Vertex AI" + make agents-setup.
-    # Model: the client-approved ID from Vertex Model Garden.
+    # (Vertex rejects it as Bearer). Model: the client-approved ID from Vertex Model Garden.
     - name: Vertex AI
       apiKey: "${KAI_PLATFORM_INTERNAL_TOKEN}"
       baseURL: http://vertex-proxy:8000/v1
       models:
-        default: [gemini-3.5-flash]
+        default: [*kai_model]
         fetch: false
+      # Auto title on; the api build patch titles from the user's first message, so no model call is made.
       titleConvo: true
       modelDisplayLabel: Gemini (Vertex AI)
   agents:
@@ -108,7 +99,7 @@ fileConfig:
       disabled: true
     # Per-user documents only (owner scope 6 Nov 2026): files belong to the uploader's conversation.
     # Approved for now (owner, 6 Nov 2026; to be re-decided, local LLM likely): document text is sent to
-    # the chat model provider (Ollama Cloud) like any chat message.
+    # the chat model provider (Gemini on Vertex AI) like any chat message.
     agents:
       disabled: false
       fileLimit: 5

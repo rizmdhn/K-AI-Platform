@@ -15,7 +15,7 @@ def render(tls=False, bindings=False):
         fixture.write_text(
             "PORT=3080\nUID=1000\nGID=1000\nPOSTGRES_DB=test\nPOSTGRES_USER=test\n"
             "POSTGRES_PASSWORD=fixture\nCLICKHOUSE_HOST=db.example.com\nCLICKHOUSE_PORT=8443\n"
-            "CLICKHOUSE_MCP_AUTH_TOKEN=fixture-token\nKAI_PLATFORM_INTERNAL_TOKEN=internal-fixture-token\nCLICKHOUSE_USER=kai_unbound\nKAI_ENROLLMENT_DSN=postgresql://fixture:fixture@metadata.invalid/kai\nKAI_METRICS_TOKEN=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\nJWT_SECRET=fixture-app-token\nOLLAMA_API_KEY=fixture-model-key\nCLICKHOUSE_PASSWORD=fixture-base-password\nKAI_BINDING_KEY_SOURCE=/fixture/private-keys\nKAI_BINDING_KEY_DIR=/legacy/keyring\n"
+            "CLICKHOUSE_MCP_AUTH_TOKEN=fixture-token\nKAI_PLATFORM_INTERNAL_TOKEN=internal-fixture-token\nCLICKHOUSE_USER=kai_unbound\nKAI_ENROLLMENT_DSN=postgresql://fixture:fixture@metadata.invalid/kai\nKAI_METRICS_TOKEN=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\nJWT_SECRET=fixture-app-token\nKAI_VERTEX_API_KEY=fixture-model-key\nCLICKHOUSE_PASSWORD=fixture-base-password\nKAI_BINDING_KEY_SOURCE=/fixture/private-keys\nKAI_BINDING_KEY_DIR=/legacy/keyring\n"
         )
         files = [
             "deploy/upstream/docker-compose.yml",
@@ -188,7 +188,7 @@ class MCPComposeTests(unittest.TestCase):
         self.assertNotIn(
             "CLICKHOUSE_PASSWORD", config["services"]["api"]["environment"]
         )
-        self.assertNotIn("OLLAMA_API_KEY", mcp["environment"])
+        self.assertNotIn("KAI_VERTEX_API_KEY", mcp["environment"])
         self.assertNotIn("JWT_SECRET", mcp["environment"])
         self.assertNotIn(
             "KAI_METRICS_TOKEN", config["services"]["rag_api"]["environment"]
